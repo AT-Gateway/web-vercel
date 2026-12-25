@@ -26,7 +26,15 @@ export type ControlValues = {
     torch: boolean;
     wifi: boolean;
     bluetooth: boolean;
+    mobileData: boolean;
+    hotspot: boolean;
+    /** Which networks each SIM may use. */
+    networkMode0: NetworkMode;
+    networkMode1: NetworkMode;
 };
+
+export const NETWORK_MODES = ["auto", "4g_3g", "3g_2g", "3g", "2g"] as const;
+export type NetworkMode = (typeof NETWORK_MODES)[number];
 
 export type ControlKey = keyof ControlValues;
 
@@ -96,6 +104,8 @@ const SWITCHES: ControlKey[] = [
     "torch",
     "wifi",
     "bluetooth",
+    "mobileData",
+    "hotspot",
     "speaker",
     "vibrateOnRing",
     "touchSounds",
@@ -195,6 +205,9 @@ export function checkControl(kind: ControlCommand["kind"], input: any): ControlC
                 return { ok: true, args: { key, value } };
             }
             if (key === "ringer" && ["normal", "vibrate", "silent"].includes(value)) {
+                return { ok: true, args: { key, value } };
+            }
+            if (/^networkMode[01]$/.test(String(key)) && NETWORK_MODES.includes(value)) {
                 return { ok: true, args: { key, value } };
             }
             if (key === "screenTimeout" && SCREEN_TIMEOUTS.includes(value)) {

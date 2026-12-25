@@ -1,4 +1,4 @@
-import type { AutoReply, ControlCommand, ControlValues } from "@/lib/controls";
+import type { AutoReply, ControlCommand, ControlValues, NetworkMode } from "@/lib/controls";
 import type { PushPrefs } from "@/lib/pushPrefs";
 
 export type ApiOk<T> = T & { ok: true };
@@ -105,6 +105,9 @@ export type PhoneSim = {
     carrier?: string;
     /** 0–4 bars. */
     signal?: number | null;
+    /** Which networks it may use, and the one it is on now. */
+    mode?: NetworkMode | null;
+    type?: string | null;
 };
 
 /** What the phone last said about itself. Older gateway apps send nothing. */
@@ -134,6 +137,9 @@ export type PhoneStatus = {
             | "endCall"
             | "wifi"
             | "bluetooth"
+            | "hotspot"
+            | "mobileData"
+            | "networkMode"
             | "torch"
             | "openThings"
             | "readClipboard"

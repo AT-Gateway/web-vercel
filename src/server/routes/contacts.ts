@@ -7,7 +7,7 @@ export async function registerContactsRoutes(app: FastifyInstance, repo: ReturnT
     const p = req.pairAuth!;
     const q = (req.query ?? {}) as any;
     const query = String(q.query ?? '').trim();
-    const limit = Math.min(Number(q.limit ?? 40), 200);
+    const limit = Math.min(Number(q.limit ?? 40), 2_000);
 
     const res = query
       ? await repo.searchContacts(p.gatewayDeviceId, query, limit)
