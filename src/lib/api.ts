@@ -95,6 +95,8 @@ export type Call = {
     startedAt: number;
     durationS: number | null;
     seen: boolean;
+    /** 0 = SIM 1; null when the phone didn't say. */
+    simSlotIndex: number | null;
 };
 
 export type PhoneSim = {
@@ -134,7 +136,12 @@ export type PhoneStatus = {
             | "bluetooth"
             | "torch"
             | "openThings"
-            | "readClipboard",
+            | "readClipboard"
+            | "answer"
+            | "speaker"
+            | "vibrate"
+            | "clock"
+            | "direct",
             boolean
         >
     >;
@@ -144,6 +151,11 @@ export type PhoneStatus = {
         screenOn?: boolean;
         locked?: boolean;
         inCall?: boolean;
+        /** Do Not Disturb ends by itself then. */
+        dndUntil?: number;
+        batterySaver?: boolean;
+        /** 0–4 bars. */
+        wifiSignal?: number;
         storageFree?: number;
         storageTotal?: number;
         memoryFree?: number;

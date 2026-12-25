@@ -11,8 +11,9 @@ import {
     RotateCw,
     Trash2,
 } from "lucide-react";
-import type { Message } from "@/lib/api";
+import type { Message, PhoneSim } from "@/lib/api";
 import { formatDateTime, formatTime } from "@/lib/format";
+import { simLabel } from "@/lib/sim";
 import { hasArabicScript } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import type { MenuItem, MenuSections } from "@/components/ios/Menu";
@@ -144,6 +145,8 @@ export const MessageBubble = memo(function MessageBubble({
     first,
     last,
     showStatus,
+    showSim,
+    sims,
     gatewayStale,
     animate,
     onRetry,
@@ -155,6 +158,9 @@ export const MessageBubble = memo(function MessageBubble({
     first: boolean;
     last: boolean;
     showStatus: boolean;
+    showSim: boolean;
+    /** The SIMs in the phone, to name the carrier. */
+    sims: PhoneSim[];
     /** The gateway hasn't polled for a while: queued rows read "Waiting for Phone…". */
     gatewayStale: boolean;
     animate: boolean;
@@ -169,14 +175,8 @@ export const MessageBubble = memo(function MessageBubble({
     const failed = m.status === "failed";
     const jumbo = !m.bodyIsEncrypted && isJumboEmoji(m.body);
     const code = !out ? extractCode(m.body) : null;
-    // Only outgoing messages show a SIM: the one the user chose to send from.
-    const sim = !out
-        ? null
-        : m.simSlotIndex === 1
-          ? "SIM 2"
-          : m.simSlotIndex === 0
-            ? "SIM 1"
-            : null;
+    // Sent from (chosen by the user) or received on (reported by the phone).
+    const sim = simLabel(m.simSlotIndex, sims);
     const status = statusText(m, gatewayStale);
     const links = useMemo(
         () => (m.bodyIsEncrypted ? [] : linkify(m.body).filter((p) => p.href)),
@@ -320,7 +320,7 @@ export const MessageBubble = memo(function MessageBubble({
                         tabIndex={0}
                         role="article"
                         aria-label={`${out ? "You" : m.peerName || m.peer}, ${formatTime(m.ts)}${
-                            out ? `, ${status}` : ""
+                            out ? `, ${status}` : sim ? `, received on ${sim}` : ""
                         }: ${m.body}`}
                         title={formatDateTime(m.ts)}
                         className={cn(
@@ -351,6 +351,11 @@ export const MessageBubble = memo(function MessageBubble({
                     ) : null}
                 </div>
                 {code ? <CodeChip code={code} onCopy={onCopyCode} /> : null}
+                {showSim && sim && sims.length !== 1 ? (
+                    <div className="text-caption-1 text-label-2 mt-1 px-1 font-medium">
+                        {sim}
+                    </div>
+                ) : null}
                 {showStatus && out ? (
                     <div
                         className={cn(

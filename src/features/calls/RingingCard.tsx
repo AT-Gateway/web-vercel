@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PhoneOff } from "lucide-react";
+import { Phone, PhoneOff, Volume2 } from "lucide-react";
 import { type Call, runPhoneCommand, sendSms } from "@/lib/api";
 import { newId } from "@/lib/id";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,7 @@ import { Avatar } from "@/components/ios/Avatar";
 import { Button } from "@/components/ios/Button";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
+import { simLabel } from "@/lib/sim";
 import { callerName } from "@/features/calls/calls";
 
 const REPLIES = ["I'll call you back soon.", "Can't talk now. Please text me."];
@@ -23,7 +24,7 @@ export function RingingCard({
     onDone: () => void;
     className?: string;
 }) {
-    const { session, simSlot, refreshConversations } = useApp();
+    const { session, simSlot, phoneSims, refreshConversations } = useApp();
     const toast = useToast();
     const [busy, setBusy] = useState<string | null>(null);
 
@@ -50,7 +51,13 @@ export function RingingCard({
                 await sendSms(session.pairToken, {
                     to: call.peer,
                     body: reply,
-                    simSlotIndex: simSlot,
+                    // From the number that was called.
+                    simSlotIndex:
+                        call.simSlotIndex === 1
+                            ? 1
+                            : call.simSlotIndex === 0
+                              ? 0
+                              : simSlot,
                     clientId: newId(),
                 });
                 toast({ title: "Declined and Texted", tone: "success" });
@@ -65,6 +72,33 @@ export function RingingCard({
         onDone();
     };
 
+    const answer = async (speaker: boolean) => {
+        if (!session) return;
+        setBusy(speaker ? "speaker" : "answer");
+        try {
+            await runPhoneCommand(session.pairToken, {
+                kind: "answer_call",
+                callId: call.id,
+                speaker,
+            });
+            toast({
+                title: speaker ? "Answered on Speaker" : "Answered",
+                body: "The call is on your phone.",
+                tone: "success",
+            });
+        } catch (e) {
+            toast({
+                title: "Couldn't Answer",
+                body: e instanceof Error ? e.message : undefined,
+                tone: "error",
+            });
+        }
+        setBusy(null);
+        onDone();
+    };
+
+    const sim = phoneSims.length > 1 ? simLabel(call.simSlotIndex, phoneSims) : null;
+
     return (
         <section
             aria-label="Incoming call"
@@ -76,9 +110,14 @@ export function RingingCard({
                     <span className="text-headline truncate" dir="auto">
                         {callerName(call)}
                     </span>
-                    <span className="text-subhead text-green">Ringing now</span>
+                    <span className="text-subhead text-green truncate">
+                        Ringing now{sim ? ` · ${sim}` : ""}
+                    </span>
                 </div>
+            </div>
+            <div className="mt-3 flex gap-2 [&_button]:px-3">
                 <Button
+                    className="flex-1"
                     tone="red"
                     icon={<PhoneOff className="size-[18px]" />}
                     loading={busy === "decline"}
@@ -87,9 +126,31 @@ export function RingingCard({
                 >
                     Decline
                 </Button>
+                <Button
+                    className="flex-1"
+                    tone="green"
+                    icon={<Phone fill="currentColor" className="size-[18px]" />}
+                    loading={busy === "answer"}
+                    disabled={busy !== null}
+                    onClick={() => void answer(false)}
+                >
+                    Answer
+                </Button>
+                <Button
+                    className="flex-1"
+                    aria-label="Answer on speaker"
+                    variant="gray"
+                    tone="label"
+                    icon={<Volume2 className="size-[18px]" />}
+                    loading={busy === "speaker"}
+                    disabled={busy !== null}
+                    onClick={() => void answer(true)}
+                >
+                    Speaker
+                </Button>
             </div>
             {call.peer ? (
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                     {REPLIES.map((r) => (
                         <Button
                             key={r}

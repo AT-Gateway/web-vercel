@@ -7,6 +7,7 @@ import { telegramAlert } from '../services/alerts';
 import { notifyPairing } from '../services/notify';
 import { checkControl, isControlKind, normalizeAutoReply, PRIVATE_KINDS } from '../../lib/controls';
 import { checkUssd } from '../../lib/ussd';
+import { simLabel } from '../../lib/sim';
 import { autoReplyToMissedCall } from '../services/autoSend';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,6 +38,7 @@ export async function registerPhoneRoutes(
     }
     if (JSON.stringify(status).length > 8_000) return reply.code(413).send({ ok: false, error: 'Status too large' });
     await repo.savePhoneStatus(gatewayDeviceId, status);
+    const devices = await repo.listActiveDeviceIds(gatewayDeviceId);
 
     const battery = typeof status.battery === 'number' ? status.battery : null;
     if (battery !== null) {
@@ -60,7 +62,40 @@ export async function registerPhoneRoutes(
         }
       }
     }
-    return { ok: true };
+    return { ok: true, devices };
+  });
+
+  // A text the phone sent for a device connected to it directly, added to the history.
+  app.post('/api/android/direct-sent', async (req, reply) => {
+    const body = (req.body ?? {}) as any;
+    const id = String(body.id ?? '').trim().toLowerCase();
+    const gatewayDeviceId = String(body.gatewayDeviceId ?? '').trim();
+    const peer = String(body.to ?? '').trim().slice(0, 64);
+    const text = String(body.body ?? '').trim();
+    const ts = Number(body.ts);
+    const status = body.status === 'failed' ? 'failed' : body.status === 'sent' ? 'sent' : null;
+    if (!UUID_RE.test(id) || !gatewayDeviceId || !peer || !text || text.length > 5_000 || !(ts > 0) || !status) {
+      return reply.code(400).send({ ok: false, error: 'Missing or invalid message fields' });
+    }
+    const pairing = await repo.getLatestPairingForGateway(gatewayDeviceId);
+    if (!pairing) return { ok: true, stored: false };
+    const { norm, tail } = repo.normalizePhone(peer);
+    const { inserted } = await repo.recordSentMessage({
+      id,
+      pairingId: pairing.id,
+      gatewayDeviceId,
+      peer,
+      peerNorm: norm || null,
+      peerTail: tail || null,
+      body: text,
+      ts: Math.floor(Math.min(ts, Date.now())),
+      status,
+      simSlotIndex: body.simSlotIndex === 1 ? 1 : 0,
+    });
+    // It also reached the server the usual way: that copy just needs its outcome.
+    if (!inserted) await repo.updateOutboxStatus(id, status);
+    hub.emit(pairing.id, 'message', { id, peer, threadId: tail || norm || peer, direction: 'out', ts, status });
+    return { ok: true, stored: inserted };
   });
 
   app.post('/api/android/call', async (req, reply) => {
@@ -86,6 +121,7 @@ export async function registerPhoneRoutes(
       state,
       startedAt: Math.floor(startedAt),
       durationS,
+      simSlotIndex: body.simSlotIndex === 0 || body.simSlotIndex === 1 ? body.simSlotIndex : null,
     });
     if (!changed) return { ok: true, stored: true };
     hub.emit(pairing.id, 'calls', { id, state });
@@ -101,7 +137,11 @@ export async function registerPhoneRoutes(
         );
       }
       const who = name ?? (peer || 'Hidden number');
-      const detail = name ? peer : '';
+      const phone = await repo.getPhoneStatus(gatewayDeviceId).catch(() => null);
+      // With one SIM in the phone there is nothing to tell apart.
+      const sims = phone?.status?.sims;
+      const sim = Array.isArray(sims) && sims.length > 1 ? simLabel(body.simSlotIndex, sims) : null;
+      const detail = [name ? peer : '', sim].filter(Boolean).join(' · ');
       await Promise.all([
         notifyPairing(
           { repo, cfg, log: req.log },
@@ -163,6 +203,11 @@ export async function registerPhoneRoutes(
       const check = checkControl(kind, body);
       if (!check.ok) return reply.code(400).send({ ok: false, error: check.error });
       Object.assign(args, check.args);
+    }
+    if (kind === 'direct_pair') {
+      // Who is asking comes from the token, never from the request.
+      args.device = p.deviceId;
+      args.name = p.deviceLabel ?? 'A device';
     }
     if (kind === 'ussd') {
       const check = checkUssd(String(body.code ?? ''));

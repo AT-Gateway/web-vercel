@@ -1555,6 +1555,22 @@ export function createRepo(pool: Pool) {
     return { inserted };
   }
 
+  /** A text the phone already sent for a directly connected device. Never goes to the outbox. */
+  async function recordSentMessage(
+    input: Omit<Parameters<typeof enqueueOutboundMessage>[0], 'bodyIsEncrypted' | 'createdBy' | 'subscriptionId'> & {
+      status: 'sent' | 'failed';
+    }
+  ): Promise<{ inserted: boolean }> {
+    return tryInsertMessage({
+      ...input,
+      direction: 'out',
+      bodyIsEncrypted: false,
+      deliveredAt: null,
+      createdBy: 'pwa',
+      subscriptionId: null,
+    });
+  }
+
   /** The pairing a message belongs to, or null when the message doesn't exist (or has no pairing). */
   async function messageOwner(id: string): Promise<string | null> {
     const r = await pool.query('SELECT pairing_id FROM messages WHERE id = $1', [id]);
@@ -1832,6 +1848,7 @@ export function createRepo(pool: Pool) {
 
     // outbox
     enqueueOutboundMessage,
+    recordSentMessage,
     claimOutbox,
     updateOutboxStatus,
     markDelivered,

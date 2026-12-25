@@ -460,6 +460,109 @@ export function SendSheet({ phone, open, onOpenChange }: SheetProps) {
     );
 }
 
+// ---- Alarms and timers ----
+
+const TIMERS = [1, 5, 10, 15, 30, 60] as const;
+
+export function ClockSheet({ phone, open, onOpenChange }: SheetProps) {
+    const { run, running } = phone;
+    const toast = useToast();
+    const [time, setTime] = useState("07:00");
+    const [label, setLabel] = useState("");
+
+    const done = (r: string | null | undefined, fallback: string) => {
+        if (r === undefined) return;
+        toast({
+            title: r || fallback,
+            body: "In the phone's clock app.",
+            tone: "success",
+        });
+        onOpenChange(false);
+    };
+
+    const alarm = async () => {
+        const [hour, minute] = time.split(":").map(Number);
+        done(await run({ kind: "set_alarm", hour, minute, label }), "Alarm Set");
+    };
+
+    return (
+        <Sheet
+            open={open}
+            onOpenChange={onOpenChange}
+            description="Set an alarm or a timer on the phone"
+        >
+            <SheetHeader
+                title="Alarms and Timers"
+                trailing={<SheetClose onClick={() => onOpenChange(false)} />}
+            />
+            <SheetBody className="pt-2">
+                <List>
+                    <Section footer="Optional. Shown when it goes off.">
+                        <input
+                            value={label}
+                            onChange={(e) => setLabel(e.target.value)}
+                            dir="auto"
+                            maxLength={60}
+                            aria-label="Label"
+                            placeholder="Label"
+                            className="text-body placeholder:text-label-3 block h-[52px] w-full bg-transparent px-4 outline-none"
+                        />
+                    </Section>
+                    <Section header="Alarm" footer="In the phone's own time zone.">
+                        <Row
+                            title="Time"
+                            accessory={
+                                <input
+                                    type="time"
+                                    value={time}
+                                    onChange={(e) => setTime(e.target.value)}
+                                    aria-label="Alarm time"
+                                    className="text-body bg-fill-3 h-9 rounded-full px-3 outline-none"
+                                />
+                            }
+                        />
+                        <Row
+                            title="Set Alarm"
+                            tone="tint"
+                            disabled={!time || running.has("set_alarm")}
+                            accessory={
+                                running.has("set_alarm") ? (
+                                    <Spinner size={18} />
+                                ) : undefined
+                            }
+                            onClick={() => void alarm()}
+                        />
+                    </Section>
+                    <Section header="Timer">
+                        <div className="grid grid-cols-3 gap-2 p-4">
+                            {TIMERS.map((m) => (
+                                <Button
+                                    key={m}
+                                    variant="gray"
+                                    tone="label"
+                                    disabled={running.has("set_timer")}
+                                    onClick={async () =>
+                                        done(
+                                            await run({
+                                                kind: "set_timer",
+                                                seconds: m * 60,
+                                                label,
+                                            }),
+                                            "Timer Started"
+                                        )
+                                    }
+                                >
+                                    {m === 60 ? "1 hour" : `${m} min`}
+                                </Button>
+                            ))}
+                        </div>
+                    </Section>
+                </List>
+            </SheetBody>
+        </Sheet>
+    );
+}
+
 // ---- Apps ----
 
 const APP_COLORS = ["bg-blue", "bg-green", "bg-orange", "bg-red", "bg-indigo", "bg-gray"];

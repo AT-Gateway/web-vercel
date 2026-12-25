@@ -15,6 +15,7 @@ export type CallRow = {
   startedAt: number;
   durationS: number | null;
   seen: boolean;
+  simSlotIndex: number | null;
 };
 
 export type CommandKind =
@@ -217,18 +218,20 @@ export function createPhoneRepo(pool: Pool) {
     state: CallState;
     startedAt: number;
     durationS: number | null;
+    simSlotIndex: number | null;
   }): Promise<{ changed: boolean; created: boolean }> {
     const { norm, tail } = normalizePhone(input.peer);
     const r = await pool.query(
       `
-      INSERT INTO calls(id, pairing_id, gateway_device_id, peer, peer_norm, peer_tail, state, started_at_ms, duration_s)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      INSERT INTO calls(id, pairing_id, gateway_device_id, peer, peer_norm, peer_tail, state, started_at_ms, duration_s, sim_slot)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
       ON CONFLICT (id) DO UPDATE
         SET state = EXCLUDED.state,
             duration_s = COALESCE(EXCLUDED.duration_s, calls.duration_s),
             peer = CASE WHEN calls.peer = '' THEN EXCLUDED.peer ELSE calls.peer END,
             peer_norm = COALESCE(calls.peer_norm, EXCLUDED.peer_norm),
             peer_tail = COALESCE(calls.peer_tail, EXCLUDED.peer_tail),
+            sim_slot = COALESCE(EXCLUDED.sim_slot, calls.sim_slot),
             updated_at = now()
         WHERE calls.gateway_device_id = EXCLUDED.gateway_device_id
           AND EXCLUDED.state <> 'ringing'
@@ -247,6 +250,7 @@ export function createPhoneRepo(pool: Pool) {
         input.state,
         input.startedAt,
         input.durationS,
+        input.simSlotIndex,
       ]
     );
     const row = r.rows[0] as any;
@@ -256,7 +260,7 @@ export function createPhoneRepo(pool: Pool) {
   async function listCalls(pairingId: string, limit: number, before?: number | null): Promise<CallRow[]> {
     const r = await pool.query(
       `
-      SELECT c.id, c.peer, c.state, c.started_at_ms, c.duration_s, c.seen_at_ms,
+      SELECT c.id, c.peer, c.state, c.started_at_ms, c.duration_s, c.seen_at_ms, c.sim_slot,
              CASE WHEN c.peer = '' THEN '' ELSE COALESCE(c.peer_tail, c.peer_norm, c.peer) END AS thread_id,
              ct.display_name AS peer_name
       FROM calls c
@@ -285,6 +289,7 @@ export function createPhoneRepo(pool: Pool) {
         startedAt,
         durationS: row.duration_s === null ? null : Number(row.duration_s),
         seen: row.seen_at_ms !== null,
+        simSlotIndex: row.sim_slot === null ? null : Number(row.sim_slot),
       };
     });
   }
@@ -302,6 +307,20 @@ export function createPhoneRepo(pool: Pool) {
       `UPDATE calls SET seen_at_ms = $2 WHERE pairing_id = $1 AND seen_at_ms IS NULL AND state <> 'ringing'`,
       [pairingId, Date.now()]
     );
+  }
+
+  // ---------------- direct connections ----------------
+
+  /** Devices that still have access; the phone drops the direct links of all others. */
+  async function listActiveDeviceIds(gatewayDeviceId: string): Promise<string[]> {
+    const r = await pool.query(
+      `
+      SELECT DISTINCT t.device_id FROM pair_tokens t JOIN pairings p ON p.id = t.pairing_id
+      WHERE p.gateway_device_id = $1
+      `,
+      [gatewayDeviceId]
+    );
+    return r.rows.map((row: any) => String(row.device_id));
   }
 
   // ---------------- remote actions ----------------
@@ -642,6 +661,7 @@ export function createPhoneRepo(pool: Pool) {
     listCalls,
     countMissedCalls,
     markCallsSeen,
+    listActiveDeviceIds,
     createCommand,
     getCommand,
     claimCommands,

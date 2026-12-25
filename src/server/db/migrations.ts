@@ -415,4 +415,8 @@ CREATE TABLE IF NOT EXISTS auto_replies (
   PRIMARY KEY (pairing_id, thread_id)
 );
 ` },
+  { id: '010_call_sim.sql', sql: `
+-- Which SIM (0 or 1) a call came in on or went out from; NULL when the phone didn't say.
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS sim_slot INTEGER;
+` },
 ];

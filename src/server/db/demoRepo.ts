@@ -146,6 +146,7 @@ function makeDemoState(cfg: DemoConfig): DemoState {
       ts: now - minutesAgo * 60_000,
       peerName: nameFor(peer),
       createdBy: direction === 'out' ? 'pwa' : 'android',
+      simSlotIndex: direction === 'out' ? null : /^\+(1|44)/.test(peer) ? 0 : 1,
     });
 
   const messages = [
@@ -858,6 +859,10 @@ export function createDemoAwareRepo(realRepo: Repo | null, cfg: DemoConfig): Rep
       return realRepo.getMessageMeta(id);
     },
 
+    async recordSentMessage(input: Parameters<Repo['recordSentMessage']>[0]) {
+      return isDemoGateway(cfg, input.gatewayDeviceId) ? { inserted: false } : useReal('recordSentMessage', input);
+    },
+
     async messageOwner(id: string) {
       if (state.messages.some((m) => m.id === id)) return cfg.pairingId;
       if (!realRepo) return null;
@@ -1033,6 +1038,7 @@ export function createDemoAwareRepo(realRepo: Repo | null, cfg: DemoConfig): Rep
             ts: input.ts + 1_500,
             status: 'received',
             createdBy: 'android',
+            simSlotIndex: input.simSlotIndex,
           })
         );
         return { inserted: true };

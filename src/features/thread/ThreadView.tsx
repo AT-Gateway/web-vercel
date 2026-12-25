@@ -64,6 +64,7 @@ export const ThreadView = memo(function ThreadView({
         unreadTotal,
         conversations,
         simSlot,
+        phoneSims,
     } = useApp();
 
     const messages = useMemo(
@@ -405,6 +406,8 @@ export const ThreadView = memo(function ThreadView({
                                         first={item.first}
                                         last={item.last}
                                         showStatus={item.showStatus}
+                                        showSim={item.showSim}
+                                        sims={phoneSims}
                                         gatewayStale={gatewayStale}
                                         animate={animateIds.has(item.message.id)}
                                         onRetry={retryMessage}

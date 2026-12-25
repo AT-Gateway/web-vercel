@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { type Call, listCalls } from "@/lib/api";
 import { formatListDate, formatTime } from "@/lib/format";
+import { simLabel } from "@/lib/sim";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ios/Avatar";
 import { Button, IconButton } from "@/components/ios/Button";
@@ -254,6 +255,9 @@ function CallRow({
     const day = formatListDate(c.startedAt);
     const time = formatTime(c.startedAt);
     const name = callerName(c);
+    const { phoneSims } = useApp();
+    // Just the number: the carrier's name doesn't fit beside the rest.
+    const sim = phoneSims.length > 1 ? simLabel(c.simSlotIndex) : null;
 
     const row = (
         <button
@@ -263,6 +267,7 @@ function CallRow({
                 name,
                 label,
                 c.durationS ? formatDuration(c.durationS) : null,
+                sim,
                 day,
                 fresh ? "new" : null,
             ]
@@ -292,6 +297,7 @@ function CallRow({
                             {label}
                             {c.durationS ? ` · ${formatDuration(c.durationS)}` : ""}
                             {day === time ? "" : ` · ${time}`}
+                            {sim ? ` · ${sim}` : ""}
                         </span>
                     </span>
                 </span>

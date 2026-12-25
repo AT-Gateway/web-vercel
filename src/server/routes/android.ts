@@ -7,6 +7,7 @@ import { telegramAlert } from '../services/alerts';
 import { notifyPairing, threadPath } from '../services/notify';
 import { releaseDueMessages } from '../services/autoSend';
 import { extractCode } from '../../lib/otp';
+import { simLabel } from '../../lib/sim';
 
 /** A text the phone found in its inbox later than this isn't announced, only stored. */
 const BACKFILL_NOTIFY_MS = 6 * 60 * 60 * 1000;
@@ -47,10 +48,14 @@ export async function registerAndroidRoutes(
     const enc = body.enc;
 
     const ts = typeof body.ts === 'number' ? Number(body.ts) : Date.now();
-    // The receiving SIM reported by the phone is unreliable, so it is ignored:
-    // inbound messages carry no SIM, and replies always use an explicitly chosen SIM.
-    const simSlotIndex = null;
-    const subscriptionId = null;
+    // The SIM it came in on, only when Android itself named it: gateway apps before 1.1
+    // guessed. Replies still use the SIM the person picked.
+    const simKnown = body.simSource === 'system';
+    const simSlotIndex = simKnown && (body.simSlotIndex === 0 || body.simSlotIndex === 1) ? Number(body.simSlotIndex) : null;
+    const subscriptionId =
+      simKnown && Number.isInteger(body.subscriptionId) && body.subscriptionId >= 0 && body.subscriptionId < 2 ** 31
+        ? Number(body.subscriptionId)
+        : null;
 
     if (!gatewayDeviceId || !from) {
       return reply.code(400).send({ ok: false, error: 'Missing gatewayDeviceId or from' });
@@ -122,20 +127,22 @@ export async function registerAndroidRoutes(
       const threadId = tail || norm || from;
       // Verification codes are surfaced for one-tap copying in push and Telegram.
       const code = bodyIsEncrypted ? null : extractCode(bodyText);
-      const [peerName, muted] = await Promise.all([
+      const [peerName, muted, phone] = await Promise.all([
         repo.lookupContactName(gatewayDeviceId, from).catch(() => null),
         repo.isThreadMuted(pairingId, threadId).catch(() => false),
+        simSlotIndex === null ? null : repo.getPhoneStatus(gatewayDeviceId).catch(() => null),
       ]);
 
       // Muting is for chatter: a code from a muted sender still arrives.
       if (!muted || code) {
         const sender = peerName || from;
         const title = peerName ? `${peerName} (${from})` : from;
-        // No SIM is shown or inferred for inbound SMS; the reply SIM is picked explicitly.
+        const sim = simLabel(simSlotIndex, phone?.status?.sims);
         const telegramText = [
           code ? `🔐 Code: ${code}` : '📩 New SMS',
           '',
           `From: ${title}`,
+          ...(sim ? [`Received on: ${sim}`] : []),
           `Gateway: ${gatewayDeviceId}`,
           '',
           bodyIsEncrypted ? '🔒 Encrypted message' : bodyText,

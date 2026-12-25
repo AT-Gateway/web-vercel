@@ -17,10 +17,25 @@ export type ThreadItem =
           last: boolean;
           /** Show delivery status under it (latest outgoing message). */
           showStatus: boolean;
+          /** Say which SIM it came in on: at the first text, when that changes, and at the newest. */
+          showSim: boolean;
       };
+
+/** Both came in, on different SIMs. */
+function changesSim(a: Message, b: Message): boolean {
+    return (
+        a.direction === "in" &&
+        b.direction === "in" &&
+        a.simSlotIndex !== null &&
+        b.simSlotIndex !== null &&
+        a.simSlotIndex !== b.simSlotIndex
+    );
+}
 
 export function buildThreadItems(messages: Message[]): ThreadItem[] {
     const items: ThreadItem[] = [];
+    const lastIncomingId = [...messages].reverse().find((m) => m.direction === "in")?.id;
+    let shownSim: number | null = null;
     const lastOutgoingId = [...messages].reverse().find((m) => m.direction === "out")?.id;
 
     messages.forEach((m, i) => {
@@ -34,12 +49,22 @@ export function buildThreadItems(messages: Message[]): ThreadItem[] {
             !!prev &&
             !needsStamp &&
             prev.direction === m.direction &&
+            !changesSim(prev, m) &&
             m.ts - prev.ts <= CLUSTER_GAP_MS;
         const continuesNext =
             !!next &&
             next.direction === m.direction &&
+            !changesSim(m, next) &&
             next.ts - m.ts <= CLUSTER_GAP_MS &&
             next.ts - m.ts <= TIMESTAMP_GAP_MS;
+
+        const endsRun = !continuesNext || m.status === "failed";
+        const showSim =
+            m.direction === "in" &&
+            typeof m.simSlotIndex === "number" &&
+            endsRun &&
+            (m.simSlotIndex !== shownSim || m.id === lastIncomingId);
+        if (showSim) shownSim = m.simSlotIndex;
 
         items.push({
             kind: "message",
@@ -53,6 +78,7 @@ export function buildThreadItems(messages: Message[]): ThreadItem[] {
                 m.id === lastOutgoingId,
             showStatus:
                 m.id === lastOutgoingId || m.status === "failed" || Boolean(m.waiting),
+            showSim,
         });
     });
 

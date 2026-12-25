@@ -7,6 +7,14 @@ export type ControlValues = {
     mediaVolume: number;
     alarmVolume: number;
     notificationVolume: number;
+    callVolume: number;
+    /** During a call only. */
+    speaker: boolean;
+    vibrateOnRing: boolean;
+    touchSounds: boolean;
+    touchVibration: boolean;
+    /** Apps may fetch mail, contacts and the like by themselves. */
+    autoSync: boolean;
     ringer: "normal" | "vibrate" | "silent";
     dnd: boolean;
     /** 0–100. */
@@ -34,6 +42,12 @@ export type ControlCommand =
     | { kind: "notification_reply"; key: string; text: string }
     | { kind: "open_app"; app: string }
     | { kind: "dial"; number: string; sim: 0 | 1 }
+    | { kind: "answer_call"; callId: string; speaker: boolean }
+    | { kind: "dnd_for"; minutes: number }
+    | { kind: "set_alarm"; hour: number; minute: number; label?: string }
+    | { kind: "set_timer"; seconds: number; label?: string }
+    /** Links this device for connecting without the server. `key` is its public key. */
+    | { kind: "direct_pair"; key: string }
     | {
           kind:
               | "get_clipboard"
@@ -42,6 +56,8 @@ export type ControlCommand =
               | "locate"
               | "apps"
               | "lock"
+              | "wake"
+              | "vibrate"
               | "end_call";
       };
 
@@ -70,6 +86,7 @@ const PERCENT: ControlKey[] = [
     "mediaVolume",
     "alarmVolume",
     "notificationVolume",
+    "callVolume",
     "brightness",
 ];
 const SWITCHES: ControlKey[] = [
@@ -79,6 +96,11 @@ const SWITCHES: ControlKey[] = [
     "torch",
     "wifi",
     "bluetooth",
+    "speaker",
+    "vibrateOnRing",
+    "touchSounds",
+    "touchVibration",
+    "autoSync",
 ];
 export const SCREEN_TIMEOUTS = [15, 30, 60, 120, 300, 600] as const;
 
@@ -89,6 +111,8 @@ const PLAIN = [
     "locate",
     "apps",
     "lock",
+    "wake",
+    "vibrate",
     "end_call",
 ];
 
@@ -103,6 +127,11 @@ const CONTROL_KINDS = new Set([
     "notification_reply",
     "open_app",
     "dial",
+    "answer_call",
+    "dnd_for",
+    "set_alarm",
+    "set_timer",
+    "direct_pair",
 ]);
 
 export function isControlKind(kind: unknown): kind is ControlCommand["kind"] {
@@ -141,6 +170,11 @@ export function normalizeDial(input: string): string | null {
     const number = latin.replace(/[\s().-]/g, "");
     return /^\+?\d{3,15}$/.test(number) ? number : null;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const whole = (v: unknown, min: number, max: number) =>
+    Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+const label = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 60) : "");
 
 /** Checks one request and returns exactly the arguments the phone gets. */
 export function checkControl(kind: ControlCommand["kind"], input: any): ControlCheck {
@@ -211,6 +245,42 @@ export function checkControl(kind: ControlCommand["kind"], input: any): ControlC
                 ? { ok: true, args: { number, sim: input.sim === 1 ? 1 : 0 } }
                 : bad("That doesn't look like a phone number.");
         }
+        case "answer_call": {
+            const callId = String(input.callId ?? "")
+                .trim()
+                .toLowerCase();
+            return UUID.test(callId)
+                ? { ok: true, args: { callId, speaker: input.speaker === true } }
+                : bad("Missing callId");
+        }
+        case "dnd_for":
+            return whole(input.minutes, 1, 24 * 60)
+                ? { ok: true, args: { minutes: input.minutes } }
+                : bad("Choose a time of up to 24 hours.");
+        case "set_alarm":
+            return whole(input.hour, 0, 23) && whole(input.minute, 0, 59)
+                ? {
+                      ok: true,
+                      args: {
+                          hour: input.hour,
+                          minute: input.minute,
+                          label: label(input.label),
+                      },
+                  }
+                : bad("That isn't a time of day.");
+        case "set_timer":
+            return whole(input.seconds, 1, 24 * 3600)
+                ? {
+                      ok: true,
+                      args: { seconds: input.seconds, label: label(input.label) },
+                  }
+                : bad("Choose a time of up to 24 hours.");
+        case "direct_pair":
+            // An uncompressed P-256 public key: 65 bytes, always starting with 4.
+            return typeof input.key === "string" &&
+                /^B[A-Za-z0-9+/]{86}=$/.test(input.key)
+                ? { ok: true, args: { key: input.key } }
+                : bad("Missing key");
         default:
             return { ok: true, args: {} };
     }

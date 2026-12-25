@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+    AlarmClock,
     AppWindow,
+    BatteryWarning,
     BatteryCharging,
     BatteryFull,
     BatteryLow,
@@ -15,13 +17,16 @@ import {
     RefreshCw,
     Reply,
     Send,
+    Sun,
     UsersRound,
+    Vibrate,
+    Volume2,
     Wifi,
     WifiOff,
 } from "lucide-react";
 import { getAutoReply, listScheduled } from "@/lib/api";
 import { SCREEN_TIMEOUTS } from "@/lib/controls";
-import { formatRelative } from "@/lib/format";
+import { formatRelative, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ios/Button";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
@@ -38,16 +43,40 @@ import { type Phone, usePhone } from "@/features/controls/usePhone";
 import { AutoReplySheet, ScheduledSheet } from "@/features/controls/AutomationSheets";
 import {
     AppsSheet,
+    ClockSheet,
     LocateSheet,
     NotificationsSheet,
     SendSheet,
 } from "@/features/controls/ToolSheets";
 
-type Tool = "notifications" | "locate" | "send" | "apps" | "autoReply" | "scheduled";
+type Tool =
+    | "notifications"
+    | "locate"
+    | "send"
+    | "apps"
+    | "clock"
+    | "autoReply"
+    | "scheduled";
+
+const QUIET_FOR = [30, 60, 120, 480] as const;
+
+function quietLabel(minutes: number): string {
+    return minutes < 60
+        ? `${minutes} minutes`
+        : minutes === 60
+          ? "1 hour"
+          : `${minutes / 60} hours`;
+}
 
 function timeoutLabel(s: number): string {
     return s < 60 ? `${s} seconds` : s === 60 ? "1 minute" : `${s / 60} minutes`;
 }
+
+const SWITCHES = [
+    { key: "vibrateOnRing", title: "Vibrate When Ringing" },
+    { key: "touchSounds", title: "Touch Sounds" },
+    { key: "touchVibration", title: "Touch Vibration" },
+] as const;
 
 const gb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`;
 
@@ -121,6 +150,12 @@ function Facts({ phone }: { phone: Phone }) {
                     {s.carrier || s.name || `SIM ${s.slot + 1}`}
                 </li>
             ))}
+            {v.batterySaver ? (
+                <li>
+                    <BatteryWarning aria-hidden className="text-orange" />
+                    Battery saver
+                </li>
+            ) : null}
             {v.storageFree ? <li>{gb(v.storageFree)} free</li> : null}
             {v.temperature ? <li>{Math.round(v.temperature)}°C</li> : null}
         </ul>
@@ -278,16 +313,29 @@ export function ControlsScreen({
                 <Facts phone={phone} />
 
                 {v.inCall ? (
-                    <div className="px-4 pb-4">
+                    <div className="flex gap-2 px-4 pb-4">
                         <Button
-                            className="w-full"
+                            className="flex-1"
+                            variant={v.speaker ? "prominent" : "gray"}
+                            tone={v.speaker ? "tint" : "label"}
+                            size="lg"
+                            aria-pressed={Boolean(v.speaker)}
+                            icon={<Volume2 className="size-5" />}
+                            onClick={() =>
+                                allowed("speaker") && void set("speaker", !v.speaker)
+                            }
+                        >
+                            Speaker
+                        </Button>
+                        <Button
+                            className="flex-1"
                             tone="red"
                             size="lg"
                             icon={<PhoneOff className="size-5" />}
                             loading={running.has("end_call")}
                             onClick={() => void hangUp()}
                         >
-                            End Call on Phone
+                            End Call
                         </Button>
                     </div>
                 ) : null}
@@ -354,6 +402,46 @@ export function ControlsScreen({
                                 disabled={off}
                                 onClick={() => allowed("openThings") && setTool("apps")}
                             />
+                            <Row
+                                icon={
+                                    <IconTile className="bg-orange">
+                                        <AlarmClock />
+                                    </IconTile>
+                                }
+                                title="Alarms and Timers"
+                                subtitle="Set one in the phone's clock"
+                                accessory="chevron"
+                                disabled={off}
+                                onClick={() => allowed("clock") && setTool("clock")}
+                            />
+                        </Section>
+                    ) : null}
+
+                    {ready ? (
+                        <Section>
+                            <Row
+                                icon={
+                                    <IconTile className="bg-orange">
+                                        <Sun />
+                                    </IconTile>
+                                }
+                                title="Wake the Screen"
+                                disabled={off || running.has("wake")}
+                                onClick={() => void run({ kind: "wake" })}
+                            />
+                            <Row
+                                icon={
+                                    <IconTile className="bg-indigo">
+                                        <Vibrate />
+                                    </IconTile>
+                                }
+                                title="Vibrate"
+                                subtitle="Get attention without a sound"
+                                disabled={off || running.has("vibrate")}
+                                onClick={() =>
+                                    allowed("vibrate") && void run({ kind: "vibrate" })
+                                }
+                            />
                         </Section>
                     ) : null}
 
@@ -378,7 +466,66 @@ export function ControlsScreen({
                                     value={v.alarmVolume ?? 0}
                                     onCommit={(n) => void set("alarmVolume", n)}
                                 />
+                                {v.callVolume !== undefined ? (
+                                    <VolumeRow
+                                        label="Calls"
+                                        value={v.callVolume}
+                                        onCommit={(n) => void set("callVolume", n)}
+                                    />
+                                ) : null}
                             </div>
+                            <Row
+                                title="Do Not Disturb For"
+                                accessory={
+                                    <Menu
+                                        label="Do Not Disturb for"
+                                        sections={[
+                                            QUIET_FOR.map((m) => ({
+                                                label: quietLabel(m),
+                                                onSelect: async () => {
+                                                    if (!allowed("dnd")) return;
+                                                    const r = await run({
+                                                        kind: "dnd_for",
+                                                        minutes: m,
+                                                    });
+                                                    if (r !== undefined)
+                                                        await phone.load();
+                                                },
+                                            })),
+                                        ]}
+                                        trigger={
+                                            <button
+                                                type="button"
+                                                disabled={off}
+                                                className="tap text-body text-tint -my-2 min-h-11 active:opacity-50 disabled:opacity-40"
+                                            >
+                                                {v.dnd && v.dndUntil
+                                                    ? `Until ${formatTime(v.dndUntil)}`
+                                                    : "Choose"}
+                                            </button>
+                                        }
+                                    />
+                                }
+                            />
+                            {SWITCHES.map(({ key, title }) =>
+                                v[key] === undefined ? null : (
+                                    <Row
+                                        key={key}
+                                        title={title}
+                                        accessory={
+                                            <Switch
+                                                label={title}
+                                                disabled={off}
+                                                checked={Boolean(v[key])}
+                                                onChange={(on) =>
+                                                    allowed("settings") &&
+                                                    void set(key, on)
+                                                }
+                                            />
+                                        }
+                                    />
+                                )
+                            )}
                         </Section>
                     ) : null}
 
@@ -477,6 +624,20 @@ export function ControlsScreen({
                                     onClick={() => void run({ kind: "ring" })}
                                 />
                             )}
+                            {v.autoSync === undefined ? null : (
+                                <Row
+                                    title="Background Sync"
+                                    subtitle="Mail, contacts and photos stay up to date"
+                                    accessory={
+                                        <Switch
+                                            label="Background sync"
+                                            disabled={off}
+                                            checked={v.autoSync}
+                                            onChange={(on) => void set("autoSync", on)}
+                                        />
+                                    }
+                                />
+                            )}
                             <Row
                                 icon={
                                     <IconTile className="bg-gray">
@@ -516,6 +677,7 @@ export function ControlsScreen({
             />
             <LocateSheet phone={phone} open={tool === "locate"} onOpenChange={close} />
             <SendSheet phone={phone} open={tool === "send"} onOpenChange={close} />
+            <ClockSheet phone={phone} open={tool === "clock"} onOpenChange={close} />
             <AppsSheet phone={phone} open={tool === "apps"} onOpenChange={close} />
             <AutoReplySheet
                 open={tool === "autoReply"}

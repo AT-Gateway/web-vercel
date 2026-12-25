@@ -22,6 +22,13 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
     mediaVolume: 40,
     alarmVolume: 80,
     notificationVolume: 60,
+    callVolume: 60,
+    vibrateOnRing: true,
+    touchSounds: false,
+    touchVibration: true,
+    autoSync: true,
+    batterySaver: false,
+    wifiSignal: 3,
     ringer: 'normal',
     dnd: false,
     brightness: 55,
@@ -62,6 +69,7 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
       startedAt: now - minutesAgo * 60_000,
       durationS,
       seen,
+      simSlotIndex: /^\+(1|44)/.test(peer) ? 0 : 1,
     };
   };
   const calls: CallRow[] = [
@@ -101,6 +109,9 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
     if (kind === 'media' && args.action !== 'play_pause') {
       controls.media = { ...media, playing: true, title: media.title === 'Midnight Drive' ? 'Paper Planes' : 'Midnight Drive' };
     }
+    if (kind === 'wake') controls.screenOn = true;
+    if (kind === 'dnd_for') Object.assign(controls, { dnd: true, dndUntil: Date.now() + Number(args.minutes) * 60_000 });
+    if (kind === 'set' && args.key === 'dnd') delete controls.dndUntil;
     if (kind === 'lock') Object.assign(controls, { screenOn: false, locked: true });
     if (kind === 'notifications_clear') notes = [];
     if (kind === 'notification_dismiss' || kind === 'notification_reply') notes = notes.filter((n) => n.key !== args.key);
@@ -142,6 +153,9 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
             notifications: true,
             location: true,
             lock: true,
+            answer: true,
+            vibrate: true,
+            clock: true,
           },
         },
         statusAgeMs: 20_000,
@@ -171,6 +185,9 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
     async markCallsSeen(pairingId) {
       if (!isPairing(pairingId)) return need().markCallsSeen(pairingId);
       calls.forEach((c) => (c.seen = true));
+    },
+    async listActiveDeviceIds(id) {
+      return isGateway(id) ? [] : need().listActiveDeviceIds(id);
     },
     async createCommand(input) {
       if (!isPairing(input.pairingId)) return need().createCommand(input);
