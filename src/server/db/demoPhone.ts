@@ -17,6 +17,9 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
   const pinned = new Set<string>();
   let scheduled: ScheduledRow[] = [];
   let autoReply: unknown = null;
+  /** Each SIM's network, and what it would be on with that. */
+  const modes = ['auto', '3g_2g'];
+  const networkOf = (mode: string) => (mode === '2g' ? '2G' : mode.startsWith('3g') ? '3G' : '4G');
   const controls: Record<string, unknown> = {
     ringVolume: 70,
     mediaVolume: 40,
@@ -38,6 +41,8 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
     torch: false,
     wifi: true,
     bluetooth: false,
+    mobileData: true,
+    hotspot: false,
     media: { title: 'Midnight Drive', artist: 'Demo Artist', app: 'Music', playing: true },
     screenOn: false,
     locked: true,
@@ -103,7 +108,10 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
 
   /** The sample phone does what it is told, so the controls can be tried out. */
   const apply = (kind: CommandRow['kind'], args: Record<string, unknown>) => {
-    if (kind === 'set') controls[String(args.key)] = args.value;
+    const slot = kind === 'set' ? /^networkMode([01])$/.exec(String(args.key))?.[1] : undefined;
+    if (slot) modes[Number(slot)] = String(args.value);
+    else if (kind === 'set') controls[String(args.key)] = args.value;
+    if (kind === 'set' && args.key === 'hotspot' && args.value) controls.wifi = false;
     const media = controls.media as Record<string, unknown>;
     if (kind === 'media' && args.action === 'play_pause') controls.media = { ...media, playing: !media.playing };
     if (kind === 'media' && args.action !== 'play_pause') {
@@ -139,8 +147,8 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
           ringer: controls.ringer,
           controls: { ...controls },
           sims: [
-            { slot: 0, name: 'SIM 1', carrier: 'Demo Mobile', signal: 4 },
-            { slot: 1, name: 'SIM 2', carrier: 'Demo Telecom', signal: 3 },
+            { slot: 0, name: 'SIM 1', carrier: 'Demo Mobile', signal: 4, mode: modes[0], type: networkOf(modes[0]) },
+            { slot: 1, name: 'SIM 2', carrier: 'Demo Telecom', signal: 3, mode: modes[1], type: networkOf(modes[1]) },
           ],
           can: {
             calls: true,
@@ -156,6 +164,9 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
             answer: true,
             vibrate: true,
             clock: true,
+            hotspot: true,
+            mobileData: true,
+            networkMode: true,
           },
         },
         statusAgeMs: 20_000,

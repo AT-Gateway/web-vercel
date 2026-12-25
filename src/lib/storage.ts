@@ -12,6 +12,7 @@ const APPEARANCE_KEY = "appearance";
 const GLASS_TINT_KEY = "glassTint";
 const SESSION_KEY = "session";
 const DRAFTS_KEY = "drafts";
+const FAVORITES_KEY = "favorites";
 const INBOX_PREFIX = "inbox:";
 const FLAG_PREFIX = "flag:";
 
@@ -175,6 +176,22 @@ export function saveDrafts(d: Record<string, string>) {
 
 export function clearDrafts() {
     remove(DRAFTS_KEY);
+}
+
+export type Favorite = { name: string; number: string };
+
+export function loadFavorites(): Favorite[] {
+    const v = readJson<Favorite[]>(FAVORITES_KEY);
+    return Array.isArray(v) ? v.filter((f) => f?.name && f?.number) : [];
+}
+
+export function saveFavorites(list: Favorite[]) {
+    writeJson(FAVORITES_KEY, list);
+}
+
+export function clearFavorites() {
+    remove(FAVORITES_KEY);
+    window.dispatchEvent(new Event("app:favorites"));
 }
 
 /** Last loaded inbox, shown instantly on launch before the network answers. */

@@ -1,15 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
+    ArrowDownLeft,
+    ArrowUpRight,
     Copy,
     Grid3x3,
+    ListFilter,
     MessageCircle,
     Phone,
-    PhoneIncoming,
     PhoneMissed,
-    PhoneOff,
-    PhoneOutgoing,
+    StarOff,
+    UserRound,
+    UserRoundX,
     WifiOff,
 } from "lucide-react";
 import { type Call, listCalls } from "@/lib/api";
@@ -17,27 +20,32 @@ import { formatListDate, formatTime } from "@/lib/format";
 import { simLabel } from "@/lib/sim";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ios/Avatar";
-import { Button, IconButton } from "@/components/ios/Button";
+import { Button, GlassGroup, IconButton } from "@/components/ios/Button";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
-import { SegmentedControl } from "@/components/ios/SegmentedControl";
-import { Menu } from "@/components/ios/Menu";
+import { Menu, useContextMenu } from "@/components/ios/Menu";
 import { Screen } from "@/components/ios/Screen";
 import { Spinner } from "@/components/ios/Spinner";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
 import { RingingCard } from "@/features/calls/RingingCard";
-import { callerName, isRinging } from "@/features/calls/calls";
+import { CALL_LABEL, callerName, groupCalls, isRinging } from "@/features/calls/calls";
+import { toggleFavorite, useFavorites } from "@/features/contacts/favorites";
+import { type Person, PersonSheet } from "@/features/contacts/PersonSheet";
+import type { Favorite } from "@/lib/storage";
 
 const PAGE = 50;
 const POLL_MS = 4_000;
 
-const KIND: Record<Call["state"], { label: string; Icon: typeof Phone }> = {
-    ringing: { label: "Ringing", Icon: PhoneIncoming },
-    answered: { label: "Incoming", Icon: PhoneIncoming },
-    missed: { label: "Missed", Icon: PhoneMissed },
-    declined: { label: "Declined", Icon: PhoneOff },
-    outgoing: { label: "Outgoing", Icon: PhoneOutgoing },
-};
+type Filter = "all" | "missed" | "unknown";
+
+const FILTERS: Array<{ id: Filter; label: string; icon: React.ReactNode }> = [
+    { id: "all", label: "Calls", icon: <Phone /> },
+    { id: "missed", label: "Missed", icon: <PhoneMissed /> },
+    { id: "unknown", label: "Unknown Callers", icon: <UserRoundX /> },
+];
+
+const matches = (c: Call, filter: Filter) =>
+    filter === "all" || (filter === "missed" ? c.state === "missed" : !c.peerName);
 
 function formatDuration(s: number): string {
     if (s < 60) return `${s} sec`;
@@ -54,24 +62,21 @@ export function CallsScreen({
     /** Opens the keypad, with a number filled in when calling someone back. */
     onKeypad: (number?: string) => void;
 }) {
-    const { session, openThread, seeCalls } = useApp();
+    const { session, openThread, seeCalls, activeThreadId } = useApp();
+    const favorites = useFavorites();
+    const [person, setPerson] = useState<Person | null>(null);
     const toast = useToast();
     const [calls, setCalls] = useState<Call[] | null>(null);
     const [error, setError] = useState(false);
-    const [filter, setFilter] = useState<"all" | "missed">("all");
+    const [filter, setFilter] = useState<Filter>("all");
     const [more, setMore] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const token = session?.pairToken;
-    // Calls that were new when they were first shown keep their dot.
-    const fresh = useRef(new Set<string>());
 
     const load = useCallback(async () => {
         if (!token) return;
         try {
             const r = await listCalls(token, { limit: PAGE });
-            r.calls.forEach((c) => {
-                if (c.state === "missed" && !c.seen) fresh.current.add(c.id);
-            });
             setCalls((prev) => {
                 if (!prev) {
                     setMore(r.calls.length === PAGE);
@@ -106,6 +111,11 @@ export function CallsScreen({
         };
     }, [load, active]);
 
+    // A chat opened from here (or a notification) covers this screen.
+    useEffect(() => {
+        if (activeThreadId || !active) setPerson(null);
+    }, [activeThreadId, active]);
+
     const loadMore = async () => {
         const last = calls?.[calls.length - 1];
         if (!token || !last) return;
@@ -131,37 +141,60 @@ export function CallsScreen({
     };
 
     const ringing = calls?.find((c) => isRinging(c)) ?? null;
-    const list = (calls ?? []).filter(
-        (c) => c !== ringing && (filter === "all" || c.state === "missed")
+    const list = groupCalls(
+        (calls ?? []).filter((c) => c !== ringing && matches(c, filter))
     );
+    const title = FILTERS.find((f) => f.id === filter)!.label;
+    const showsFavorites = filter === "all" && favorites.length > 0;
 
     return (
         <>
             <Screen
-                title="Calls"
-                center={
-                    <div className="glass w-[176px] rounded-full">
-                        <SegmentedControl
-                            label="Which calls"
-                            value={filter}
-                            onChange={setFilter}
-                            segments={[
-                                { value: "all", label: "All" },
-                                { value: "missed", label: "Missed" },
-                            ]}
-                        />
-                    </div>
-                }
+                title={title}
                 trailing={
-                    <IconButton
-                        label="Keypad"
-                        icon={<Grid3x3 />}
-                        onClick={() => onKeypad()}
-                    />
+                    <GlassGroup>
+                        <IconButton
+                            label="Keypad"
+                            icon={<Grid3x3 />}
+                            variant="plain"
+                            onClick={() => onKeypad()}
+                        />
+                        <Menu
+                            label="Filter calls"
+                            sections={[
+                                FILTERS.map((f) => ({
+                                    label: f.label,
+                                    icon: f.icon,
+                                    checked: filter === f.id,
+                                    onSelect: () => setFilter(f.id),
+                                })),
+                            ]}
+                            trigger={
+                                <IconButton
+                                    label="Filter"
+                                    icon={<ListFilter strokeWidth={2.2} />}
+                                    variant="plain"
+                                    className={cn(filter !== "all" && "text-tint")}
+                                />
+                            }
+                        />
+                    </GlassGroup>
                 }
             >
                 <div className="px-4">
                     {ringing ? <RingingCard call={ringing} onDone={load} /> : null}
+                    {showsFavorites ? (
+                        <Favorites
+                            people={favorites}
+                            onCall={(f) => onKeypad(f.number)}
+                            onDetails={(f) =>
+                                setPerson({ name: f.name, numbers: [f.number] })
+                            }
+                            onMessage={(f) =>
+                                openThread({ peer: f.number, name: f.name })
+                            }
+                        />
+                    ) : null}
                     {calls === null ? (
                         error ? (
                             <ContentUnavailable
@@ -191,29 +224,40 @@ export function CallsScreen({
                         <>
                             {list.length === 0 ? (
                                 <p className="text-callout text-label-2 py-10 text-center">
-                                    {filter === "missed"
-                                        ? "No missed calls"
-                                        : "No other calls"}
+                                    {filter === "all" ? "No other calls" : `No ${title}`}
                                 </p>
                             ) : (
-                                <ul className="-mx-4">
-                                    {list.map((c) => (
-                                        <CallRow
-                                            key={c.id}
-                                            call={c}
-                                            fresh={fresh.current.has(c.id)}
-                                            onCall={() => onKeypad(c.peer)}
-                                            onMessage={() =>
-                                                openThread({
-                                                    threadId: c.threadId,
-                                                    peer: c.peer,
-                                                    name: c.peerName,
-                                                })
-                                            }
-                                            onCopy={() => void copy(c.peer)}
-                                        />
-                                    ))}
-                                </ul>
+                                <>
+                                    {showsFavorites ? (
+                                        <h2 className="text-subhead text-label-2 pt-3 pb-1 font-semibold">
+                                            Recents
+                                        </h2>
+                                    ) : null}
+                                    <ul className="-mx-4">
+                                        {list.map(({ latest: c, count }) => (
+                                            <CallRow
+                                                key={c.id}
+                                                call={c}
+                                                count={count}
+                                                onOpen={() =>
+                                                    setPerson({
+                                                        name: c.peerName,
+                                                        numbers: [c.peer],
+                                                    })
+                                                }
+                                                onCall={() => onKeypad(c.peer)}
+                                                onMessage={() =>
+                                                    openThread({
+                                                        threadId: c.threadId,
+                                                        peer: c.peer,
+                                                        name: c.peerName,
+                                                    })
+                                                }
+                                                onCopy={() => void copy(c.peer)}
+                                            />
+                                        ))}
+                                    </ul>
+                                </>
                             )}
                             {more ? (
                                 <div className="flex justify-center py-5">
@@ -233,105 +277,219 @@ export function CallsScreen({
                     )}
                 </div>
             </Screen>
+            <PersonSheet
+                person={person}
+                onClose={() => setPerson(null)}
+                onCall={onKeypad}
+                onSaved={() => void load()}
+            />
         </>
     );
 }
 
+/** Large faces side by side: a tap calls, holding one shows the rest. */
+function Favorites({
+    people,
+    ...actions
+}: {
+    people: Favorite[];
+    onCall: (f: Favorite) => void;
+    onDetails: (f: Favorite) => void;
+    onMessage: (f: Favorite) => void;
+}) {
+    return (
+        <section aria-label="Favorites" className="pb-3">
+            <h2 className="text-subhead text-label-2 pb-2 font-semibold">Favorites</h2>
+            <ul className="-mx-4 flex gap-3 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {people.map((f) => (
+                    <li key={f.number}>
+                        <FavoriteFace person={f} {...actions} />
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function FavoriteFace({
+    person: f,
+    onCall,
+    onDetails,
+    onMessage,
+}: {
+    person: Favorite;
+    onCall: (f: Favorite) => void;
+    onDetails: (f: Favorite) => void;
+    onMessage: (f: Favorite) => void;
+}) {
+    const menu = useContextMenu({
+        label: `Actions for ${f.name}`,
+        title: <bdi className="block truncate">{f.name}</bdi>,
+        renderPreview: () => (
+            <div className="flex h-full items-center justify-center">
+                <Avatar name={f.name} size={72} />
+            </div>
+        ),
+        sections: [
+            [
+                {
+                    label: "Contact Details",
+                    icon: <UserRound />,
+                    onSelect: () => onDetails(f),
+                },
+                {
+                    label: "Message",
+                    icon: <MessageCircle />,
+                    onSelect: () => onMessage(f),
+                },
+            ],
+            [
+                {
+                    label: "Remove from Favorites",
+                    icon: <StarOff />,
+                    destructive: true,
+                    onSelect: () => toggleFavorite(f),
+                },
+            ],
+        ],
+    });
+    return (
+        <>
+            <button
+                type="button"
+                {...menu.triggerProps}
+                onClick={() => onCall(f)}
+                aria-label={`Call ${f.name}`}
+                className={cn(
+                    "tap flex w-[80px] flex-col items-center gap-1.5 [-webkit-touch-callout:none] active:opacity-60",
+                    menu.isOpen && "opacity-0"
+                )}
+            >
+                <Avatar name={f.name} size={72} />
+                <span dir="auto" className="text-caption-1 max-w-full truncate">
+                    {f.name}
+                </span>
+            </button>
+            {menu.node}
+        </>
+    );
+}
+
+/** One line, with the sizes of the iPhone's Phone app: the name opens the person, the phone calls. */
 function CallRow({
     call: c,
-    fresh,
+    count,
+    onOpen,
     onCall,
     onMessage,
     onCopy,
 }: {
     call: Call;
-    fresh: boolean;
+    count: number;
+    onOpen: () => void;
     onCall: () => void;
     onMessage: () => void;
     onCopy: () => void;
 }) {
-    const { label, Icon } = KIND[c.state];
+    const { phoneSims } = useApp();
     const missed = c.state === "missed";
     const day = formatListDate(c.startedAt);
-    const time = formatTime(c.startedAt);
     const name = callerName(c);
-    const { phoneSims } = useApp();
+    const Arrow = c.state === "outgoing" ? ArrowUpRight : ArrowDownLeft;
     // Just the number: the carrier's name doesn't fit beside the rest.
     const sim = phoneSims.length > 1 ? simLabel(c.simSlotIndex) : null;
+    const detail =
+        [c.peer && !c.peerName ? "unknown" : null, sim].filter(Boolean).join(" · ") ||
+        "phone";
 
-    const row = (
-        <button
-            type="button"
-            disabled={!c.peer}
-            aria-label={[
-                name,
-                label,
-                c.durationS ? formatDuration(c.durationS) : null,
-                sim,
-                day,
-                fresh ? "new" : null,
-            ]
-                .filter(Boolean)
-                .join(", ")}
-            className="tap cell-press flex w-full min-w-0 items-center gap-3 pl-4 text-left disabled:cursor-default"
-        >
-            <Avatar name={c.peerName} size={46} />
-            <span className="border-separator flex min-w-0 flex-1 items-center gap-2 border-b-[0.5px] py-2.5 pr-4 group-last/row:border-b-0">
+    const menu = useContextMenu({
+        label: `Actions for ${name}`,
+        disabled: !c.peer,
+        title: (
+            <bdi className="block truncate" dir="auto">
+                {name}
+            </bdi>
+        ),
+        renderPreview: () => (
+            <div className="bg-cell flex h-full items-center gap-3 rounded-[26px] px-4 shadow-[var(--menu-shadow)]">
+                <Avatar name={c.peerName} size={44} />
+                <span className="text-headline truncate" dir="auto">
+                    {name}
+                </span>
+            </div>
+        ),
+        sections: [
+            [
+                { label: "Call", icon: <Phone />, onSelect: onCall },
+                { label: "Message", icon: <MessageCircle />, onSelect: onMessage },
+                { label: "Copy Number", icon: <Copy />, onSelect: onCopy },
+            ],
+        ],
+    });
+
+    return (
+        <li className="group/row relative flex h-[74px] items-center pr-4 pl-4">
+            <button
+                type="button"
+                {...menu.triggerProps}
+                disabled={!c.peer}
+                onClick={onOpen}
+                aria-label={[
+                    name,
+                    count > 1 ? `${count} calls` : null,
+                    CALL_LABEL[c.state],
+                    c.durationS ? formatDuration(c.durationS) : null,
+                    sim,
+                    day,
+                ]
+                    .filter(Boolean)
+                    .join(", ")}
+                className={cn(
+                    "tap flex h-full min-w-0 flex-1 items-center gap-[9px] text-left [-webkit-touch-callout:none] active:opacity-60 disabled:cursor-default disabled:opacity-50",
+                    menu.isOpen && "opacity-0"
+                )}
+            >
+                <Avatar name={c.peerName} size={45} />
                 <span className="flex min-w-0 flex-1 flex-col">
                     <span
-                        dir="auto"
-                        className={cn("text-headline truncate", missed && "text-red")}
+                        className={cn(
+                            "text-callout truncate leading-[20px] font-semibold",
+                            missed && "text-red"
+                        )}
                     >
-                        {name}
-                        {fresh ? (
-                            <span className="bg-tint ml-1.5 inline-block size-2 rounded-full align-middle" />
-                        ) : null}
+                        <bdi>{name}</bdi>
+                        {count > 1 ? ` (${count})` : ""}
                     </span>
-                    <span className="text-subhead text-label-2 flex min-w-0 items-center gap-1">
-                        <Icon
+                    <span className="text-subhead text-label-2 flex min-w-0 items-center gap-1 leading-[18px]">
+                        <Arrow
                             aria-hidden
-                            className="size-3.5 shrink-0"
-                            strokeWidth={2.2}
+                            className="-ml-0.5 size-[14px] shrink-0"
+                            strokeWidth={2}
                         />
-                        <span className="truncate">
-                            {label}
-                            {c.durationS ? ` · ${formatDuration(c.durationS)}` : ""}
-                            {day === time ? "" : ` · ${time}`}
-                            {sim ? ` · ${sim}` : ""}
-                        </span>
+                        <span className="truncate">{detail}</span>
                     </span>
                 </span>
                 <span className="text-subhead text-label-2 shrink-0">{day}</span>
-            </span>
-        </button>
-    );
-
-    return (
-        <li className="group/row">
-            {c.peer ? (
-                <Menu
-                    label={`Actions for ${name}`}
-                    align="center"
-                    sections={[
-                        [
-                            {
-                                label: "Message",
-                                icon: <MessageCircle />,
-                                onSelect: onMessage,
-                            },
-                            {
-                                label: "Call from Phone",
-                                icon: <Phone />,
-                                onSelect: onCall,
-                            },
-                            { label: "Copy Number", icon: <Copy />, onSelect: onCopy },
-                        ],
-                    ]}
-                    trigger={row}
+            </button>
+            <button
+                type="button"
+                disabled={!c.peer}
+                onClick={onCall}
+                aria-label={`Call ${name}`}
+                className="tap bg-fill-4 text-tint ml-[9px] flex size-10 shrink-0 items-center justify-center rounded-full active:opacity-50 disabled:opacity-40"
+            >
+                <Phone
+                    aria-hidden
+                    fill="currentColor"
+                    strokeWidth={0}
+                    className="size-[19px]"
                 />
-            ) : (
-                row
-            )}
+            </button>
+            <span
+                aria-hidden
+                className="bg-separator absolute right-4 bottom-0 left-[70px] h-[0.5px]"
+            />
+            {menu.node}
         </li>
     );
 }

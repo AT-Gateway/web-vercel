@@ -11,7 +11,6 @@ import {
     Send,
     Sun,
     SunMoon,
-    UsersRound,
 } from "lucide-react";
 import {
     createInvite,
@@ -43,7 +42,6 @@ import {
     useSettingsNav,
 } from "@/features/settings/SettingsNav";
 import { TelegramPage } from "@/features/settings/TelegramPage";
-import { ContactsPage, ContactEditPage } from "@/features/settings/ContactsPage";
 import { BlockedPage } from "@/features/settings/BlockedPage";
 import { DevicesPage } from "@/features/settings/DevicesPage";
 import { NotificationsPage } from "@/features/settings/NotificationsPage";
@@ -127,10 +125,6 @@ export function SettingsScreen({ active }: { active: boolean }) {
                     {page.name === "root" ? <RootPage /> : null}
                     {page.name === "notifications" ? <NotificationsPage /> : null}
                     {page.name === "telegram" ? <TelegramPage /> : null}
-                    {page.name === "contacts" ? <ContactsPage /> : null}
-                    {page.name === "contact-edit" ? (
-                        <ContactEditPage contact={page.contact} />
-                    ) : null}
                     {page.name === "blocked" ? <BlockedPage /> : null}
                     {page.name === "devices" ? <DevicesPage /> : null}
                 </div>
@@ -325,16 +319,6 @@ function RootPage() {
                             value={telegramValue}
                             accessory="chevron"
                             onClick={() => nav.push({ name: "telegram" })}
-                        />
-                        <Row
-                            icon={
-                                <IconTile className="bg-gray">
-                                    <UsersRound strokeWidth={2.2} />
-                                </IconTile>
-                            }
-                            title="Contacts"
-                            accessory="chevron"
-                            onClick={() => nav.push({ name: "contacts" })}
                         />
                         <Row
                             icon={

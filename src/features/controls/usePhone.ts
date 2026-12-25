@@ -19,7 +19,13 @@ const WHERE: Record<string, string> = {
     notifications: "Notifications",
     location: "Location",
     lock: "Lock the screen",
+    hotspot: "Screen settings",
 };
+
+/** Android keeps these two from apps; a small program started over USB does them. */
+const NEEDS_HELPER = new Set(["mobileData", "networkMode"]);
+export const HELPER_NOTE =
+    "Android protects mobile data and the network type. They work after the network helper was started from your Mac, once after each restart of the phone.";
 
 /**
  * The phone's live state and everything it can be asked to do. A changed switch or
@@ -156,6 +162,14 @@ export function usePhone(active: boolean) {
     const allowed = useCallback(
         (what: keyof NonNullable<NonNullable<PhoneRes["status"]>["can"]>) => {
             if (status?.can?.[what] !== false) return true;
+            if (NEEDS_HELPER.has(what)) {
+                toast({
+                    title: "Start the Network Helper First",
+                    body: "From your Mac, once after each restart of the phone.",
+                    duration: 8000,
+                });
+                return false;
+            }
             const where = WHERE[what];
             toast({
                 title: where

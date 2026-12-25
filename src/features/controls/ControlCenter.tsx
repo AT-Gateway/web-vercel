@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
+    ArrowDownUp,
     Bell,
     BellOff,
     BellRing,
@@ -12,9 +13,11 @@ import {
     Music,
     Pause,
     Play,
+    RadioTower,
     RotateCw,
     SkipBack,
     SkipForward,
+    Smartphone,
     Sun,
     Vibrate,
     Volume1,
@@ -28,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { Menu } from "@/components/ios/Menu";
 import { useConfirm } from "@/components/ios/ConfirmDialog";
 import { useToast } from "@/components/ios/Toast";
+import { hasNetworkControls, useNetworkSwitches } from "@/features/controls/NetworkSheet";
 import type { Phone } from "@/features/controls/usePhone";
 
 function Module({
@@ -210,6 +214,8 @@ export function ControlCenter({ phone }: { phone: Phone }) {
     const toast = useToast();
     const [confirmNode, confirm] = useConfirm();
     const [ringing, setRinging] = useState(false);
+    const network = useNetworkSwitches(phone);
+    const hasNetwork = hasNetworkControls(phone);
 
     const ring = async () => {
         if (ringing) {
@@ -253,6 +259,29 @@ export function ControlCenter({ phone }: { phone: Phone }) {
         if ((await run({ kind: "media", action })) !== undefined) void phone.load();
     };
 
+    // In the first module on older gateway apps, which have no network switches.
+    const quietAndRotation = (
+        <>
+            <Toggle
+                label="Do Not Disturb"
+                caption="Quiet"
+                icon={<Moon fill={v.dnd ? "currentColor" : "none"} />}
+                on={Boolean(v.dnd)}
+                color="bg-indigo"
+                onClick={() => allowed("dnd") && void set("dnd", !v.dnd)}
+            />
+            <Toggle
+                label="Rotation"
+                icon={<RotateCw />}
+                on={Boolean(v.autoRotate)}
+                color="bg-green"
+                onClick={() =>
+                    allowed("settings") && void set("autoRotate", !v.autoRotate)
+                }
+            />
+        </>
+    );
+
     const ringer = RINGER[v.ringer ?? "normal"];
     const song = v.media;
     const playing = Boolean(song?.playing);
@@ -281,23 +310,27 @@ export function ControlCenter({ phone }: { phone: Phone }) {
                         allowed("bluetooth") && void set("bluetooth", !v.bluetooth)
                     }
                 />
-                <Toggle
-                    label="Do Not Disturb"
-                    caption="Quiet"
-                    icon={<Moon fill={v.dnd ? "currentColor" : "none"} />}
-                    on={Boolean(v.dnd)}
-                    color="bg-indigo"
-                    onClick={() => allowed("dnd") && void set("dnd", !v.dnd)}
-                />
-                <Toggle
-                    label="Rotation"
-                    icon={<RotateCw />}
-                    on={Boolean(v.autoRotate)}
-                    color="bg-green"
-                    onClick={() =>
-                        allowed("settings") && void set("autoRotate", !v.autoRotate)
-                    }
-                />
+                {hasNetwork ? (
+                    <>
+                        <Toggle
+                            label="Mobile Data"
+                            caption="Data"
+                            icon={<ArrowDownUp />}
+                            on={Boolean(v.mobileData)}
+                            color="bg-green"
+                            onClick={() => void network.setData(!v.mobileData)}
+                        />
+                        <Toggle
+                            label="Hotspot"
+                            icon={<RadioTower />}
+                            on={Boolean(v.hotspot)}
+                            color="bg-green"
+                            onClick={() => void network.setHotspot(!v.hotspot)}
+                        />
+                    </>
+                ) : (
+                    quietAndRotation
+                )}
             </Module>
 
             <Module className="col-span-2 flex aspect-square flex-col justify-between p-4 sm:aspect-auto">
@@ -365,6 +398,7 @@ export function ControlCenter({ phone }: { phone: Phone }) {
                 onCommit={(n) => void set("mediaVolume", n)}
             />
             <div className="col-span-2 grid grid-cols-2 place-items-center gap-y-2">
+                {hasNetwork ? quietAndRotation : null}
                 <Toggle
                     label="Flashlight"
                     icon={<Flashlight fill={v.torch ? "currentColor" : "none"} />}
@@ -397,6 +431,9 @@ export function ControlCenter({ phone }: { phone: Phone }) {
                         />
                     }
                 />
+            </div>
+
+            <div className="col-span-4 grid grid-cols-4 place-items-center pt-1">
                 <Toggle
                     label={ringing ? "Stop" : "Find"}
                     icon={<BellRing />}
@@ -413,8 +450,25 @@ export function ControlCenter({ phone }: { phone: Phone }) {
                     busy={running.has("lock")}
                     onClick={() => void lock()}
                 />
+                <Toggle
+                    label="Wake the screen"
+                    caption="Wake"
+                    icon={<Smartphone />}
+                    on={false}
+                    busy={running.has("wake")}
+                    onClick={() => void run({ kind: "wake" })}
+                />
+                <Toggle
+                    label="Vibrate the phone"
+                    caption="Buzz"
+                    icon={<Vibrate />}
+                    on={false}
+                    busy={running.has("vibrate")}
+                    onClick={() => allowed("vibrate") && void run({ kind: "vibrate" })}
+                />
             </div>
             {confirmNode}
+            {network.confirmNode}
         </section>
     );
 }

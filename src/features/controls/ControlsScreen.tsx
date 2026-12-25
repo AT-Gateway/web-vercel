@@ -17,9 +17,8 @@ import {
     RefreshCw,
     Reply,
     Send,
-    Sun,
+    Signal,
     UsersRound,
-    Vibrate,
     Volume2,
     Wifi,
     WifiOff,
@@ -39,6 +38,7 @@ import { Switch } from "@/components/ios/Switch";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
 import { ControlCenter } from "@/features/controls/ControlCenter";
+import { hasNetworkControls, NetworkSheet } from "@/features/controls/NetworkSheet";
 import { type Phone, usePhone } from "@/features/controls/usePhone";
 import { AutoReplySheet, ScheduledSheet } from "@/features/controls/AutomationSheets";
 import {
@@ -56,7 +56,8 @@ type Tool =
     | "apps"
     | "clock"
     | "autoReply"
-    | "scheduled";
+    | "scheduled"
+    | "network";
 
 const QUIET_FOR = [30, 60, 120, 480] as const;
 
@@ -417,30 +418,19 @@ export function ControlsScreen({
                         </Section>
                     ) : null}
 
-                    {ready ? (
+                    {ready && hasNetworkControls(phone) ? (
                         <Section>
                             <Row
                                 icon={
-                                    <IconTile className="bg-orange">
-                                        <Sun />
+                                    <IconTile className="bg-green">
+                                        <Signal strokeWidth={2.6} />
                                     </IconTile>
                                 }
-                                title="Wake the Screen"
-                                disabled={off || running.has("wake")}
-                                onClick={() => void run({ kind: "wake" })}
-                            />
-                            <Row
-                                icon={
-                                    <IconTile className="bg-indigo">
-                                        <Vibrate />
-                                    </IconTile>
-                                }
-                                title="Vibrate"
-                                subtitle="Get attention without a sound"
-                                disabled={off || running.has("vibrate")}
-                                onClick={() =>
-                                    allowed("vibrate") && void run({ kind: "vibrate" })
-                                }
+                                title="Mobile Network"
+                                subtitle="Data, hotspot, 2G, 3G and 4G"
+                                accessory="chevron"
+                                disabled={off}
+                                onClick={() => setTool("network")}
                             />
                         </Section>
                     ) : null}
@@ -675,6 +665,7 @@ export function ControlsScreen({
                 open={tool === "notifications"}
                 onOpenChange={close}
             />
+            <NetworkSheet phone={phone} open={tool === "network"} onOpenChange={close} />
             <LocateSheet phone={phone} open={tool === "locate"} onOpenChange={close} />
             <SendSheet phone={phone} open={tool === "send"} onOpenChange={close} />
             <ClockSheet phone={phone} open={tool === "clock"} onOpenChange={close} />

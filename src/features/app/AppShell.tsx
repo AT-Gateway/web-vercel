@@ -28,8 +28,11 @@ import { CallBanner } from "@/features/calls/CallBanner";
 import { CallsScreen } from "@/features/calls/CallsScreen";
 import { KeypadSheet } from "@/features/calls/KeypadSheet";
 import { ControlsScreen } from "@/features/controls/ControlsScreen";
+import { BottomBar, useBarCollapse } from "@/features/app/BottomBar";
 import { type Tab, TabBar, TABS } from "@/features/app/TabBar";
+import { TabSearchProvider, useTabSearchState } from "@/features/app/tabSearch";
 import { NewMessageSheet } from "@/features/compose/NewMessageSheet";
+import { ContactsScreen } from "@/features/contacts/ContactsScreen";
 import { ContactInfoSheet } from "@/features/contacts/ContactInfoSheet";
 
 type Snapshot = Pick<
@@ -122,7 +125,7 @@ type ShellProps = {
 };
 
 /**
- * The four sections. One that was opened stays mounted, so it keeps its scroll
+ * The five sections. One that was opened stays mounted, so it keeps its scroll
  * position and content; only the visible one loads anything.
  */
 function Pages({
@@ -142,6 +145,9 @@ function Pages({
     const page: Record<Tab, React.ReactNode> = {
         messages,
         calls: <CallsScreen active={tab === "calls" && !hidden} onKeypad={onKeypad} />,
+        contacts: (
+            <ContactsScreen active={tab === "contacts" && !hidden} onKeypad={onKeypad} />
+        ),
         controls: (
             <ControlsScreen active={tab === "controls" && !hidden} onKeypad={onKeypad} />
         ),
@@ -186,6 +192,7 @@ function CompactStack({
     const app = useApp();
     const { activeThreadId, closeThread } = app;
     const open = Boolean(activeThreadId);
+    const bar = useBarCollapse(tab);
 
     // Keep showing the last thread while it animates out.
     const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -396,6 +403,7 @@ function CompactStack({
                 aria-hidden={open}
                 inert={open}
                 className="absolute inset-0"
+                onScrollCapture={bar.onScrollCapture}
             >
                 <Pages
                     tab={tab}
@@ -404,7 +412,14 @@ function CompactStack({
                     messages={<ConversationList onCompose={onCompose} />}
                 />
                 {/* In the same layer as the pages: an opened chat slides over it. */}
-                <TabBar tab={tab} onChange={onTab} badges={badges} />
+                <BottomBar
+                    tab={tab}
+                    onChange={onTab}
+                    badges={badges}
+                    collapsed={bar.collapsed}
+                    onExpand={bar.expand}
+                    onCompose={onCompose}
+                />
                 {/* Dimming as the thread covers the list */}
                 <div
                     ref={dimRef}
@@ -482,7 +497,7 @@ function SplitView({
     );
     return (
         <div className="bg-bg flex h-full">
-            <TabBar side tab={tab} onChange={onTab} badges={badges} />
+            <TabBar tab={tab} onChange={onTab} badges={badges} />
             <div className="relative min-w-0 flex-1">
                 <Pages tab={tab} onKeypad={onKeypad} messages={messages} />
             </div>
@@ -514,6 +529,7 @@ export function AppShell() {
     const toast = useToast();
     const compact = useIsCompact();
     const [tab, setTab] = useState<Tab>("messages");
+    const search = useTabSearchState(compact);
     const [keypad, setKeypad] = useState({ open: false, number: "" });
     const [composeOpen, setComposeOpen] = useState(false);
     const [contactOpen, setContactOpen] = useState(false);
@@ -534,6 +550,10 @@ export function AppShell() {
         applyAppearance(loadAppearance());
         return watchSheetThemeColor();
     }, []);
+
+    // A search belongs to the visit: it's gone when coming back to the tab.
+    const resetSearch = search.reset;
+    useEffect(() => resetSearch(), [tab, resetSearch]);
 
     const tabRef = useRef(tab);
     tabRef.current = tab;
@@ -712,7 +732,9 @@ export function AppShell() {
             style={{ translate: "0 var(--vvt, 0px)" }}
         >
             <div className="relative h-full">
-                {compact ? <CompactStack {...props} /> : <SplitView {...props} />}
+                <TabSearchProvider value={search}>
+                    {compact ? <CompactStack {...props} /> : <SplitView {...props} />}
+                </TabSearchProvider>
             </div>
             <KeypadSheet
                 open={keypad.open}

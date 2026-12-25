@@ -73,9 +73,9 @@
     --bubble-out-label: #ffffff;
     --bubble-failed: light-dark(#e9e9eb, #26252a);
 
-    /* Avatar monogram gradient (Contacts style) */
-    --avatar-top: light-dark(#a5abb9, #6e7280);
-    --avatar-bottom: light-dark(#858994, #4c4f58);
+    /* The circle iOS gives people without a photo, measured from Apple's own. */
+    --avatar-top: light-dark(#b7cde7, #575467);
+    --avatar-bottom: light-dark(#8793c5, #322c48);
 
     /*
      * Liquid Glass (iOS 27). --glass-tint is the user's transparency setting:
@@ -132,12 +132,15 @@
     /* Floating tab bar: gap below it, and the room it takes from scrolling content. */
     --tab-bottom: max(12px, calc(var(--safe-bottom) - 10px));
     --tab-pad: calc(62px + var(--tab-bottom) + 20px);
+    /* The same where a search field floats above the bar. */
+    --tab-pad-search: calc(var(--tab-pad) + 58px);
     --safe-bottom-kb: max(0px, calc(var(--safe-bottom) - var(--kb, 0px)));
 }
 
 /* The split layout has its sections at the side. */
 :root[data-layout="split"] {
     --tab-pad: calc(24px + var(--safe-bottom));
+    --tab-pad-search: var(--tab-pad);
 }
 
 /* The tab bar makes way for the keyboard, as in iOS. */
@@ -147,6 +150,7 @@
 
 /* Keyboard up (however iOS sizes the viewport): no home-indicator gap above it. */
 :root[data-keyboard] {
+    --tab-bottom: 8px;
     --safe-bottom-kb: 0px;
 }
 

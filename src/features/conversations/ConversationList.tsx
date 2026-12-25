@@ -33,6 +33,7 @@ import {
 } from "@/hooks/useDismissKeyboardOnDrag";
 import { useIsShort } from "@/hooks/useMediaQuery";
 import { useApp } from "@/features/app/AppProvider";
+import { useTabSearch } from "@/features/app/tabSearch";
 import {
     ConversationRow,
     ConversationRowSkeleton,
@@ -97,8 +98,8 @@ export const ConversationList = memo(function ConversationList({
     } = useApp();
     const toast = useToast();
     const isShort = useIsShort();
-    const [query, setQuery] = useState("");
-    const [searchFocused, setSearchFocused] = useState(false);
+    const search = useTabSearch("messages");
+    const { query, setQuery, focused: searchFocused } = search;
     const [filter, setFilter] = useState<Filter>("all");
     const [scrolled, setScrolled] = useState(false);
     const [showTitle, setShowTitle] = useState(false);
@@ -473,6 +474,7 @@ export const ConversationList = memo(function ConversationList({
             style={
                 {
                     "--list-bg": sidebar ? "var(--sys-bg-2)" : "var(--sys-bg)",
+                    "--tab-pad": "var(--tab-pad-search)",
                 } as React.CSSProperties
             }
         >
@@ -483,12 +485,15 @@ export const ConversationList = memo(function ConversationList({
                 trailing={
                     <GlassGroup>
                         {filterMenu}
-                        <IconButton
-                            label="New Message"
-                            icon={<SquarePen strokeWidth={2} />}
-                            variant="plain"
-                            onClick={onCompose}
-                        />
+                        {/* On phones it sits in the bottom bar, beside search. */}
+                        {search.inBar ? null : (
+                            <IconButton
+                                label="New Message"
+                                icon={<SquarePen strokeWidth={2} />}
+                                variant="plain"
+                                onClick={onCompose}
+                            />
+                        )}
                     </GlassGroup>
                 }
             />
@@ -509,13 +514,15 @@ export const ConversationList = memo(function ConversationList({
                     {FILTER_TITLES[filter]}
                 </LargeTitle>
 
-                <SearchField
-                    className="px-4 pt-1 pb-3"
-                    value={query}
-                    onChange={setQuery}
-                    onFocusChange={setSearchFocused}
-                    placeholder="Search"
-                />
+                {search.inBar ? null : (
+                    <SearchField
+                        className="px-4 pt-1 pb-3"
+                        value={query}
+                        onChange={setQuery}
+                        onFocusChange={search.setFocused}
+                        placeholder="Search"
+                    />
+                )}
 
                 {!searching && pushPrompt ? (
                     <div

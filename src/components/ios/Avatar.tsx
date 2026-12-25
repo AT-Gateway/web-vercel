@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import { initialsFor } from "@/lib/format";
 
-/** Contacts-style monogram: gray gradient, white initials, or a person glyph. */
+/** The circle iOS draws for people without a photo: initials, or a person glyph. */
 export function Avatar({
     name,
     size = 40,
@@ -28,26 +28,23 @@ export function Avatar({
         >
             {initials ? (
                 <span
-                    className="font-bold tracking-tight"
+                    className="font-semibold tracking-tight"
                     style={{
-                        fontSize: size * (initials.length > 1 ? 0.4 : 0.45),
+                        fontSize: size * (initials.length > 1 ? 0.44 : 0.5),
+                        fontFamily: "ui-rounded, -apple-system, system-ui, sans-serif",
                         lineHeight: 1,
                     }}
                 >
                     {initials}
                 </span>
             ) : (
-                <svg
-                    viewBox="0 0 40 40"
-                    width={size}
-                    height={size}
-                    className="absolute inset-0 overflow-hidden rounded-full p-1.5"
-                >
-                    <circle cx="20" cy="15.5" r="7" fill="currentColor" opacity="0.95" />
+                <svg viewBox="0 0 100 100" width={size} height={size} fill="currentColor">
+                    <ellipse cx="50" cy="38.5" rx="18" ry="19" />
                     <path
-                        d="M6.5 35.2C8.6 28.9 13.8 25 20 25s11.4 3.9 13.5 10.2A19.9 19.9 0 0 1 20 40a19.9 19.9 0 0 1-13.5-4.8Z"
-                        fill="currentColor"
-                        opacity="0.95"
+                        d="M20.5 77.5C27 70.5 38 67.5 50 67.5S73 70.5 79.5 77.5C71.5 86.5 61.5 91.5 50 91.5S28.5 86.5 20.5 77.5Z"
+                        stroke="currentColor"
+                        strokeWidth="3"
+                        strokeLinejoin="round"
                     />
                 </svg>
             )}

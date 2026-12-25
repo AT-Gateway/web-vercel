@@ -2,7 +2,6 @@
 
 import React, { createContext, useContext, useEffect, useRef } from "react";
 import { ChevronLeft } from "lucide-react";
-import type { Contact } from "@/lib/api";
 import { IconButton } from "@/components/ios/Button";
 import { SheetHeader } from "@/components/ios/Sheet";
 
@@ -10,8 +9,6 @@ export type SettingsPage =
     | { name: "root" }
     | { name: "notifications" }
     | { name: "telegram" }
-    | { name: "contacts" }
-    | { name: "contact-edit"; contact: Contact | null }
     | { name: "blocked" }
     | { name: "devices" };
 
@@ -19,8 +16,6 @@ export const PAGE_TITLES: Record<SettingsPage["name"], string> = {
     root: "Settings",
     notifications: "Notifications",
     telegram: "Telegram",
-    contacts: "Contacts",
-    "contact-edit": "Contact",
     blocked: "Blocked Contacts",
     devices: "Devices",
 };

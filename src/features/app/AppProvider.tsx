@@ -43,6 +43,7 @@ import { disablePush, resyncPush } from "@/lib/push";
 import {
     clearCachedInbox,
     clearDrafts,
+    clearFavorites,
     clearPairToken,
     clearSession,
     getOrCreateDeviceId,
@@ -462,6 +463,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         saveTimer.current = null;
         clearCachedInbox();
         clearDrafts();
+        clearFavorites();
         threadReq.current?.ac.abort();
         threadReq.current = null;
         convInFlight.current = false;
