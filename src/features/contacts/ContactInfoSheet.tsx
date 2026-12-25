@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Copy, Hand, Pencil, UserPlus } from "lucide-react";
-import { Sheet, SheetBody, SheetHeader } from "@/components/ios/Sheet";
+import { Check, Bell, BellOff, Copy, Hand, Pencil, UserPlus } from "lucide-react";
+import { Sheet, SheetBody, SheetClose, SheetHeader } from "@/components/ios/Sheet";
 import { Avatar } from "@/components/ios/Avatar";
 import { Button } from "@/components/ios/Button";
 import { List, Row, Section } from "@/components/ios/List";
@@ -52,6 +52,8 @@ export function ContactInfoSheet({
         deleteThread,
         saveContact,
         pendingBlock,
+        conversations,
+        setMuted,
     } = useApp();
     const toast = useToast();
     const [confirmNode, confirm, cancelConfirm] = useConfirm();
@@ -88,6 +90,8 @@ export function ContactInfoSheet({
     const title = activeName || activePeer;
     const valid = name.trim().length > 0 && number.trim().length > 0;
     const dirty = editing && (name !== (activeName ?? "") || number !== activePeer);
+    // Undefined for a conversation that has no message yet: nothing to mute.
+    const muted = conversations.find((c) => c.threadId === activeThreadId)?.muted;
     const blockPending = Boolean(activeThreadId && pendingBlock.has(activeThreadId));
 
     const discardOpen = useRef(false);
@@ -144,25 +148,21 @@ export function ContactInfoSheet({
                     <SheetHeader
                         title={activeName ? "Edit Contact" : "New Contact"}
                         leading={
-                            <Button
-                                variant="plain"
-                                size="bar"
-                                className="-ml-2"
+                            <SheetClose
+                                label="Cancel"
                                 onClick={() => void cancelEditing()}
-                            >
-                                Cancel
-                            </Button>
+                            />
                         }
                         trailing={
                             <Button
-                                variant="prominent"
                                 size="bar"
+                                className="w-11 !px-0"
+                                aria-label="Done"
+                                icon={<Check className="size-[22px]" strokeWidth={2.6} />}
                                 disabled={!valid}
                                 loading={saving}
                                 onClick={save}
-                            >
-                                Done
-                            </Button>
+                            />
                         }
                     />
                     <SheetBody className="pt-4">
@@ -183,16 +183,7 @@ export function ContactInfoSheet({
                 <>
                     <SheetHeader
                         title={<span className="sr-only">{title}</span>}
-                        trailing={
-                            <Button
-                                variant="glass"
-                                tone="label"
-                                size="bar"
-                                onClick={() => onOpenChange(false)}
-                            >
-                                Done
-                            </Button>
-                        }
+                        trailing={<SheetClose onClick={() => onOpenChange(false)} />}
                     />
                     <SheetBody>
                         <div className="flex flex-col items-center px-6 pb-6 text-center">
@@ -227,6 +218,13 @@ export function ContactInfoSheet({
                                 label={activeName ? "edit" : "add"}
                                 onClick={startEditing}
                             />
+                            {activeThreadId && muted !== undefined ? (
+                                <QuickAction
+                                    icon={muted ? <Bell /> : <BellOff />}
+                                    label={muted ? "unmute" : "mute"}
+                                    onClick={() => void setMuted(activeThreadId, !muted)}
+                                />
+                            ) : null}
                         </div>
 
                         <List>

@@ -15,6 +15,7 @@ import { applyAppearance, watchSheetThemeColor } from "@/hooks/useAppearance";
 import { health } from "@/lib/api";
 import { isIOS, isStandalone } from "@/lib/device";
 import { loadAppearance } from "@/lib/storage";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ios/Button";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { useToast } from "@/components/ios/Toast";
@@ -22,7 +23,12 @@ import { AppContext, type AppState, useApp } from "@/features/app/AppProvider";
 import { PairingScreen } from "@/features/pairing/PairingScreen";
 import { ConversationList } from "@/features/conversations/ConversationList";
 import { ThreadView } from "@/features/thread/ThreadView";
-import { SettingsSheet } from "@/features/settings/SettingsSheet";
+import { SettingsScreen } from "@/features/settings/SettingsScreen";
+import { CallBanner } from "@/features/calls/CallBanner";
+import { CallsScreen } from "@/features/calls/CallsScreen";
+import { KeypadSheet } from "@/features/calls/KeypadSheet";
+import { ControlsScreen } from "@/features/controls/ControlsScreen";
+import { type Tab, TabBar, TABS } from "@/features/app/TabBar";
 import { NewMessageSheet } from "@/features/compose/NewMessageSheet";
 import { ContactInfoSheet } from "@/features/contacts/ContactInfoSheet";
 
@@ -106,6 +112,61 @@ function trimSamples(samples: DragState["samples"], now: number) {
     while (samples.length > 2 && now - samples[0].t > VELOCITY_WINDOW_MS) samples.shift();
 }
 
+type ShellProps = {
+    tab: Tab;
+    onTab: (tab: Tab) => void;
+    badges: Partial<Record<Tab, number>>;
+    onKeypad: (number?: string) => void;
+    onCompose: () => void;
+    onOpenContact: () => void;
+};
+
+/**
+ * The four sections. One that was opened stays mounted, so it keeps its scroll
+ * position and content; only the visible one loads anything.
+ */
+function Pages({
+    tab,
+    hidden = false,
+    onKeypad,
+    messages,
+}: {
+    tab: Tab;
+    /** Covered by an open chat. */
+    hidden?: boolean;
+    onKeypad: (number?: string) => void;
+    messages: React.ReactNode;
+}) {
+    const [opened, setOpened] = useState<ReadonlySet<Tab>>(new Set([tab]));
+    if (!opened.has(tab)) setOpened(new Set(opened).add(tab));
+    const page: Record<Tab, React.ReactNode> = {
+        messages,
+        calls: <CallsScreen active={tab === "calls" && !hidden} onKeypad={onKeypad} />,
+        controls: (
+            <ControlsScreen active={tab === "controls" && !hidden} onKeypad={onKeypad} />
+        ),
+        settings: <SettingsScreen active={tab === "settings" && !hidden} />,
+    };
+    return (
+        <>
+            {TABS.filter((t) => opened.has(t)).map((t) => (
+                <div
+                    key={t}
+                    data-tab={t}
+                    inert={t !== tab}
+                    className={cn(
+                        "absolute inset-0",
+                        // `invisible`, not `hidden`: keeps each page's scroll position.
+                        t !== tab && "invisible"
+                    )}
+                >
+                    {page[t]}
+                </div>
+            ))}
+        </>
+    );
+}
+
 /**
  * iPhone navigation stack: the thread pushes over the list with the iOS
  * parallax, and can be dismissed by dragging from the left edge.
@@ -115,14 +176,13 @@ function trimSamples(samples: DragState["samples"], now: number) {
  * the list or the transcript on every pointermove.
  */
 function CompactStack({
-    onOpenSettings,
+    tab,
+    onTab,
+    badges,
+    onKeypad,
     onCompose,
     onOpenContact,
-}: {
-    onOpenSettings: () => void;
-    onCompose: () => void;
-    onOpenContact: () => void;
-}) {
+}: ShellProps) {
     const app = useApp();
     const { activeThreadId, closeThread } = app;
     const open = Boolean(activeThreadId);
@@ -337,7 +397,14 @@ function CompactStack({
                 inert={open}
                 className="absolute inset-0"
             >
-                <ConversationList onOpenSettings={onOpenSettings} onCompose={onCompose} />
+                <Pages
+                    tab={tab}
+                    hidden={open}
+                    onKeypad={onKeypad}
+                    messages={<ConversationList onCompose={onCompose} />}
+                />
+                {/* In the same layer as the pages: an opened chat slides over it. */}
+                <TabBar tab={tab} onChange={onTab} badges={badges} />
                 {/* Dimming as the thread covers the list */}
                 <div
                     ref={dimRef}
@@ -370,26 +437,21 @@ function CompactStack({
 }
 
 function SplitView({
-    onOpenSettings,
+    tab,
+    onTab,
+    badges,
+    onKeypad,
     onCompose,
     onOpenContact,
-}: {
-    onOpenSettings: () => void;
-    onCompose: () => void;
-    onOpenContact: () => void;
-}) {
+}: ShellProps) {
     const { activeThreadId } = useApp();
-    return (
-        <div className="bg-bg flex h-full">
+    const messages = (
+        <div className="flex h-full">
             <aside
                 aria-label="Conversations"
-                className="border-separator h-full lg:rounded-4xl lg:m-4 lg:h-[calc(100%-2rem)] w-[var(--sidebar-width)] shrink-0 overflow-hidden border-r-[0.5px] lg:w-[400px]"
+                className="border-separator h-full w-[var(--sidebar-width)] shrink-0 overflow-hidden border-r-[0.5px] lg:my-4 lg:h-[calc(100%-2rem)] lg:w-[380px] lg:rounded-4xl"
             >
-                <ConversationList
-                    sidebar
-                    onOpenSettings={onOpenSettings}
-                    onCompose={onCompose}
-                />
+                <ConversationList sidebar onCompose={onCompose} />
             </aside>
             <main className="min-w-0 flex-1">
                 {activeThreadId ? (
@@ -418,12 +480,21 @@ function SplitView({
             </main>
         </div>
     );
+    return (
+        <div className="bg-bg flex h-full">
+            <TabBar side tab={tab} onChange={onTab} badges={badges} />
+            <div className="relative min-w-0 flex-1">
+                <Pages tab={tab} onKeypad={onKeypad} messages={messages} />
+            </div>
+        </div>
+    );
 }
 
-/** Drops `?compose=1` from the URL, keeping the entry's own state keys. */
-function stripComposeParam() {
+/** Drops one-shot launch parameters from the URL, keeping the entry's own state keys. */
+function stripLaunchParams() {
     const params = new URLSearchParams(location.search);
     params.delete("compose");
+    params.delete("open");
     const qs = params.toString();
     // Without Next's internal markers its router re-syncs to the new URL (it copies
     // them back in); the app's own keys (thread, pushed) are preserved.
@@ -438,10 +509,12 @@ function stripComposeParam() {
 }
 
 export function AppShell() {
-    const { status, activeThreadId, messagesByThread } = useApp();
+    const { status, activeThreadId, messagesByThread, unreadTotal, missedCalls } =
+        useApp();
     const toast = useToast();
     const compact = useIsCompact();
-    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [tab, setTab] = useState<Tab>("messages");
+    const [keypad, setKeypad] = useState({ open: false, number: "" });
     const [composeOpen, setComposeOpen] = useState(false);
     const [contactOpen, setContactOpen] = useState(false);
 
@@ -462,7 +535,36 @@ export function AppShell() {
         return watchSheetThemeColor();
     }, []);
 
-    const openSettings = useCallback(() => setSettingsOpen(true), []);
+    const tabRef = useRef(tab);
+    tabRef.current = tab;
+    const onTab = useCallback((next: Tab) => {
+        if (next !== tabRef.current) {
+            setTab(next);
+            return;
+        }
+        // Tapping the open tab again: back to its first page, or up to its top.
+        const again = new CustomEvent("app:tab-again", {
+            detail: next,
+            cancelable: true,
+        });
+        if (!window.dispatchEvent(again)) return;
+        document
+            .querySelector(`[data-tab="${next}"] [data-tab-scroll]`)
+            ?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    }, []);
+    const openKeypad = useCallback(
+        (number = "") => setKeypad({ open: true, number }),
+        []
+    );
+    const setKeypadOpen = useCallback(
+        (open: boolean) => setKeypad((k) => ({ ...k, open })),
+        []
+    );
+    /** Screens a notification or shortcut can open: `/?open=calls`, `/?open=phone`. */
+    const openScreen = useCallback((screen: string | null) => {
+        if (screen === "phone") setTab("controls");
+        else if (TABS.includes(screen as Tab)) setTab(screen as Tab);
+    }, []);
     const openCompose = useCallback(() => setComposeOpen(true), []);
     const openContact = useCallback(() => setContactOpen(true), []);
 
@@ -475,29 +577,35 @@ export function AppShell() {
         prevTid.current = activeThreadId;
         setContactOpen(false);
         if (activeThreadId) {
-            setSettingsOpen(false);
+            // On phones the chat slides over whichever tab it was opened from.
+            if (!compact) setTab("messages");
+            setKeypadOpen(false);
             setComposeOpen(false);
         }
-    }, [activeThreadId]);
+    }, [activeThreadId, compact, setKeypadOpen]);
 
     // AppProvider dispatches this before a notification-driven open.
     useEffect(() => {
-        const closeAll = () => {
-            setSettingsOpen(false);
+        const closeAll = (e: Event) => {
+            setTab("messages");
+            setKeypadOpen(false);
             setComposeOpen(false);
             setContactOpen(false);
+            openScreen((e as CustomEvent).detail?.screen ?? null);
         };
         window.addEventListener("app:external-open", closeAll);
         return () => window.removeEventListener("app:external-open", closeAll);
-    }, []);
+    }, [openScreen, setKeypadOpen]);
 
-    // Home Screen shortcut "New Message" (manifest) opens /?compose=1.
+    // Home Screen shortcuts (manifest) and notifications open /?compose=1 or /?open=….
     useEffect(() => {
         if (status !== "ready") return;
-        if (new URLSearchParams(location.search).get("compose") !== "1") return;
-        setComposeOpen(true);
-        stripComposeParam();
-    }, [status]);
+        const q = new URLSearchParams(location.search);
+        if (q.get("compose") === "1") setComposeOpen(true);
+        else if (q.has("open")) openScreen(q.get("open"));
+        else return;
+        stripLaunchParams();
+    }, [status, openScreen]);
 
     useEffect(() => {
         if (status !== "loading") hideLaunchSplash();
@@ -519,10 +627,11 @@ export function AppShell() {
     useEffect(() => {
         busyRef.current =
             Boolean(activeThreadId) ||
-            settingsOpen ||
+            tab !== "messages" ||
+            keypad.open ||
             composeOpen ||
             Object.values(messagesByThread).some((list) => list.some((m) => m.local));
-    }, [activeThreadId, settingsOpen, composeOpen, messagesByThread]);
+    }, [activeThreadId, tab, keypad.open, composeOpen, messagesByThread]);
     useEffect(() => {
         const current = process.env.NEXT_PUBLIC_BUILD_ID;
         if (status !== "ready" || !current || current === "dev") return;
@@ -573,7 +682,7 @@ export function AppShell() {
                 setComposeOpen(true);
             } else if (e.key === ",") {
                 e.preventDefault();
-                setSettingsOpen(true);
+                setTab("settings");
             }
         };
         window.addEventListener("keydown", onKey);
@@ -586,7 +695,10 @@ export function AppShell() {
     if (status === "offline") return <CantConnect retrying={false} />;
 
     const props = {
-        onOpenSettings: openSettings,
+        tab,
+        onTab,
+        badges: { messages: unreadTotal, calls: missedCalls },
+        onKeypad: openKeypad,
         onCompose: openCompose,
         onOpenContact: openContact,
     };
@@ -602,7 +714,12 @@ export function AppShell() {
             <div className="relative h-full">
                 {compact ? <CompactStack {...props} /> : <SplitView {...props} />}
             </div>
-            <SettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} />
+            <KeypadSheet
+                open={keypad.open}
+                onOpenChange={setKeypadOpen}
+                initial={keypad.number}
+            />
+            <CallBanner hidden={tab === "calls" && !(compact && activeThreadId)} />
             <NewMessageSheet open={composeOpen} onOpenChange={setComposeOpen} />
             <ContactInfoSheet
                 open={contactOpen && Boolean(activeThreadId)}

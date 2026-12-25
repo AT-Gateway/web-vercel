@@ -1,22 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <g>
   <defs>
-    
-  <mask id="glyph" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
-    <rect width="1024" height="1024" fill="#000"/>
-    <g fill="#fff">
-  <ellipse cx="512" cy="492" rx="360" ry="282"/>
-  <path d="M290 690C290 760 264 790 232 806C310 812 384 794 432 766Z"/></g>
-    <g fill="#000" stroke="#000" transform="translate(250 326) scale(0.92)">
-  <g fill="none" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M80 40H200M170 10L202 40L170 70"/>
-    <path d="M160 112H40M70 82L38 112L70 142"/>
-  </g></g>
-  </mask>
-    <linearGradient id="fg" x1="0" y1="210" x2="0" y2="806" gradientUnits="userSpaceOnUse">
+    <linearGradient id="fg" x1="0" y1="184" x2="0" y2="840" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#FFFFFF"/>
       <stop offset="1" stop-color="#FFFFFF"/>
     </linearGradient>
   </defs>
-  <rect width="1024" height="1024" fill="url(#fg)" mask="url(#glyph)"/>
+  <g fill="none" stroke="url(#fg)" stroke-width="76"><path d="M582 436V566a86 86 0 0 1-86 86H338a86 86 0 0 1-86-86V308a86 86 0 0 1 86-86H496a86 86 0 0 1 86 86"/><path d="M442 588V458a86 86 0 0 1 86-86H686a86 86 0 0 1 86 86V716a86 86 0 0 1-86 86H528a86 86 0 0 1-86-86"/></g>
 </g></svg>

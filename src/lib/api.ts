@@ -1,3 +1,6 @@
+import type { AutoReply, ControlCommand, ControlValues } from "@/lib/controls";
+import type { PushPrefs } from "@/lib/pushPrefs";
+
 export type ApiOk<T> = T & { ok: true };
 export type ApiErr = { ok: false; error: string };
 
@@ -30,12 +33,18 @@ export type Conversation = {
     lastBodyIsEncrypted: 0 | 1;
     unreadCount: number;
     blocked?: boolean;
+    /** No notifications from this conversation (verification codes still arrive). */
+    muted?: boolean;
+    /** Kept at the top of the list. */
+    pinned?: boolean;
 };
 
 export type ListConversationsRes = ApiOk<{
     conversations: Conversation[];
     /** Milliseconds since the Android gateway last polled the outbox (server clock). */
     gatewayIdleMs?: number | null;
+    /** Missed calls nobody has looked at yet. */
+    missedCalls?: number;
 }>;
 
 export type Message = {
@@ -75,6 +84,112 @@ export type Device = {
     createdAt: number;
     lastSeenAt: number | null;
 };
+
+export type Call = {
+    id: string;
+    /** The SMS conversation with this number; "" for a hidden number. */
+    threadId: string;
+    peer: string;
+    peerName: string | null;
+    state: "ringing" | "answered" | "missed" | "declined" | "outgoing";
+    startedAt: number;
+    durationS: number | null;
+    seen: boolean;
+};
+
+export type PhoneSim = {
+    slot: number;
+    name?: string;
+    carrier?: string;
+    /** 0–4 bars. */
+    signal?: number | null;
+};
+
+/** What the phone last said about itself. Older gateway apps send nothing. */
+export type PhoneStatus = {
+    model?: string;
+    android?: string;
+    appVersion?: string;
+    battery?: number;
+    charging?: boolean;
+    /** "Wi-Fi", "LTE", … or "None". */
+    network?: string;
+    ringer?: "normal" | "vibrate" | "silent";
+    sims?: PhoneSim[];
+    /** What this phone allows; an action it can't do is explained instead of offered. */
+    can?: Partial<
+        Record<
+            | "calls"
+            | "decline"
+            | "ussd"
+            | "ring"
+            | "settings"
+            | "dnd"
+            | "notifications"
+            | "location"
+            | "lock"
+            | "dial"
+            | "endCall"
+            | "wifi"
+            | "bluetooth"
+            | "torch"
+            | "openThings"
+            | "readClipboard",
+            boolean
+        >
+    >;
+    /** Where every switch and slider stands. Missing from gateway apps before 1.2. */
+    controls?: Partial<ControlValues> & {
+        media?: { title?: string; artist?: string; app?: string; playing?: boolean };
+        screenOn?: boolean;
+        locked?: boolean;
+        inCall?: boolean;
+        storageFree?: number;
+        storageTotal?: number;
+        memoryFree?: number;
+        memoryTotal?: number;
+        /** Battery, °C. */
+        temperature?: number;
+        uptimeMs?: number;
+    };
+};
+
+/** A text waiting to be sent later. */
+export type ScheduledText = {
+    id: string;
+    threadId: string;
+    peer: string;
+    peerName: string | null;
+    body: string;
+    simSlotIndex: 0 | 1;
+    sendAt: number;
+};
+
+export type PhoneRes = ApiOk<{
+    status: PhoneStatus | null;
+    statusAgeMs: number | null;
+    idleMs: number | null;
+}>;
+
+export type PhoneCommand =
+    | { kind: "refresh" | "ring" | "stop_ring" | "sync_contacts" }
+    | { kind: "ussd"; code: string; sim: 0 | 1 }
+    | { kind: "decline_call"; callId: string }
+    | ControlCommand;
+
+export type CommandState = {
+    status: "queued" | "running" | "done" | "failed" | "expired";
+    result: string | null;
+};
+
+export type PushSettingsRes = ApiOk<{
+    configured: boolean;
+    subscribed: boolean;
+    prefs: PushPrefs;
+    lastOkAt: number | null;
+    lastError: string | null;
+    lastErrorAt: number | null;
+}>;
 
 export type SendSmsRes = ApiOk<{ id: string; duplicate?: boolean }>;
 
@@ -368,6 +483,30 @@ export async function unblockThread(
     });
 }
 
+export async function setThreadMuted(
+    pairToken: string,
+    threadId: string,
+    muted: boolean
+): Promise<ApiOk<{ muted: boolean }>> {
+    return apiFetch(`/api/sms/threads/${encodeURIComponent(threadId)}/mute`, {
+        method: "POST",
+        pairToken,
+        body: JSON.stringify({ muted }),
+    });
+}
+
+export async function setThreadPinned(
+    pairToken: string,
+    threadId: string,
+    pinned: boolean
+): Promise<ApiOk<{ pinned: boolean }>> {
+    return apiFetch(`/api/sms/threads/${encodeURIComponent(threadId)}/pin`, {
+        method: "POST",
+        pairToken,
+        body: JSON.stringify({ pinned }),
+    });
+}
+
 export async function deleteThread(
     pairToken: string,
     threadId: string
@@ -443,6 +582,165 @@ export async function pushSubscribe(
         pairToken,
         body: JSON.stringify({ deviceId, subscription }),
     });
+}
+
+export async function pushUnsubscribe(
+    pairToken: string,
+    deviceId: string
+): Promise<ApiOk<{}>> {
+    return apiFetch("/api/push/unsubscribe", {
+        method: "POST",
+        pairToken,
+        body: JSON.stringify({ deviceId }),
+    });
+}
+
+export async function pushSettings(
+    pairToken: string,
+    deviceId: string
+): Promise<PushSettingsRes> {
+    return apiFetch(`/api/push/settings?deviceId=${encodeURIComponent(deviceId)}`, {
+        pairToken,
+    });
+}
+
+export async function savePushSettings(
+    pairToken: string,
+    deviceId: string,
+    prefs: PushPrefs
+): Promise<ApiOk<{ prefs: PushPrefs }>> {
+    return apiFetch("/api/push/settings", {
+        method: "POST",
+        pairToken,
+        body: JSON.stringify({ deviceId, prefs }),
+    });
+}
+
+export async function pushTest(pairToken: string, deviceId: string): Promise<ApiOk<{}>> {
+    return apiFetch("/api/push/test", {
+        method: "POST",
+        pairToken,
+        body: JSON.stringify({ deviceId }),
+        timeoutMs: 25_000,
+    });
+}
+
+/** `live` also has the phone check in every second for a while, so controls feel direct. */
+export async function phoneInfo(
+    pairToken: string,
+    opts: { live?: boolean } = {}
+): Promise<PhoneRes> {
+    return apiFetch(`/api/phone${opts.live ? "?live=1" : ""}`, { pairToken });
+}
+
+export async function getAutoReply(
+    pairToken: string
+): Promise<ApiOk<{ autoReply: AutoReply }>> {
+    return apiFetch("/api/phone/auto-reply", { pairToken });
+}
+
+export async function saveAutoReply(
+    pairToken: string,
+    autoReply: AutoReply
+): Promise<ApiOk<{ autoReply: AutoReply }>> {
+    return apiFetch("/api/phone/auto-reply", {
+        method: "POST",
+        pairToken,
+        body: JSON.stringify({ autoReply }),
+    });
+}
+
+export async function listScheduled(
+    pairToken: string
+): Promise<ApiOk<{ scheduled: ScheduledText[] }>> {
+    return apiFetch("/api/sms/scheduled", { pairToken });
+}
+
+export async function scheduleSms(
+    pairToken: string,
+    input: {
+        to: string;
+        body: string;
+        simSlotIndex: 0 | 1;
+        sendAt: number;
+        clientId: string;
+    }
+): Promise<ApiOk<{ id: string }>> {
+    return apiFetch("/api/sms/scheduled", {
+        method: "POST",
+        pairToken,
+        body: JSON.stringify(input),
+    });
+}
+
+export async function cancelScheduled(pairToken: string, id: string): Promise<ApiOk<{}>> {
+    return apiFetch(`/api/sms/scheduled/${encodeURIComponent(id)}/cancel`, {
+        method: "POST",
+        pairToken,
+    });
+}
+
+export async function listCalls(
+    pairToken: string,
+    opts: { limit?: number; before?: number } = {}
+): Promise<ApiOk<{ calls: Call[] }>> {
+    const qs = new URLSearchParams({ limit: String(opts.limit ?? 50) });
+    if (opts.before) qs.set("before", String(Math.floor(opts.before)));
+    return apiFetch(`/api/calls?${qs.toString()}`, { pairToken });
+}
+
+export async function markCallsSeen(pairToken: string): Promise<ApiOk<{}>> {
+    return apiFetch("/api/calls/seen", { method: "POST", pairToken });
+}
+
+/** Quick at first: most actions are done within a second or two. */
+const COMMAND_POLL_MS = 700;
+const COMMAND_SLOW_POLL_MS = 1_500;
+const COMMAND_QUICK_FOR_MS = 12_000;
+/** Longer than the server waits for the phone to pick a command up and finish it. */
+const COMMAND_GIVE_UP_MS = 220_000;
+
+/**
+ * Asks the phone to do something and waits for its answer. Resolves with the phone's
+ * reply (if any); rejects when it couldn't do it or never answered.
+ */
+export async function runPhoneCommand(
+    pairToken: string,
+    command: PhoneCommand,
+    signal?: AbortSignal
+): Promise<string | null> {
+    const { id } = await apiFetch<ApiOk<{ id: string }>>("/api/phone/command", {
+        method: "POST",
+        pairToken,
+        body: JSON.stringify(command),
+    });
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < COMMAND_GIVE_UP_MS) {
+        const quick = Date.now() - startedAt < COMMAND_QUICK_FOR_MS;
+        await new Promise((r) =>
+            setTimeout(r, quick ? COMMAND_POLL_MS : COMMAND_SLOW_POLL_MS)
+        );
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        let state: CommandState;
+        try {
+            state = await apiFetch<ApiOk<CommandState>>(`/api/phone/command/${id}`, {
+                pairToken,
+                signal,
+            });
+        } catch (e) {
+            // A dropped request doesn't mean the phone didn't do it: keep asking.
+            if (e instanceof ApiError && e.status === 0) continue;
+            throw e;
+        }
+        if (state.status === "done") return state.result;
+        if (state.status === "failed") {
+            throw new ApiError(state.result || "The phone couldn't do that.", 422);
+        }
+        if (state.status === "expired") {
+            throw new ApiError("The phone didn't answer. It may be offline.", 504);
+        }
+    }
+    throw new ApiError("The phone didn't answer. It may be offline.", 504);
 }
 
 export async function telegramStatus(pairToken: string): Promise<TelegramStatusRes> {

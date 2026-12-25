@@ -41,7 +41,7 @@ export function Avatar({
                     viewBox="0 0 40 40"
                     width={size}
                     height={size}
-                    className="absolute inset-0 p-1.5 rounded-full overflow-hidden"
+                    className="absolute inset-0 overflow-hidden rounded-full p-1.5"
                 >
                     <circle cx="20" cy="15.5" r="7" fill="currentColor" opacity="0.95" />
                     <path

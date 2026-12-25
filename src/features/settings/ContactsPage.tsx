@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Info, Plus, UsersRound, WifiOff } from "lucide-react";
+import { Check, Info, Plus, UsersRound, WifiOff } from "lucide-react";
 import { type Contact, listContacts } from "@/lib/api";
 import { normalizeDigits } from "@/lib/phone";
 import { SheetBody } from "@/components/ios/Sheet";
@@ -126,7 +126,7 @@ export function ContactsPage() {
                     />
                 ) : (
                     <div className="px-4 pb-8">
-                        <ul className="bg-cell overflow-hidden rounded-[22px]">
+                        <ul className="bg-cell overflow-hidden rounded-[26px]">
                             {sorted.map((c) => (
                                 <li key={c.norm} className="group/row flex items-stretch">
                                     <button
@@ -136,7 +136,6 @@ export function ContactsPage() {
                                                 peer: c.rawNumber || c.norm,
                                                 name: c.displayName,
                                             });
-                                            nav.close();
                                         }}
                                         aria-label={`Message ${c.displayName}`}
                                         className="tap cell-press flex min-w-0 flex-1 items-center gap-3 pl-4 text-left"
@@ -212,9 +211,15 @@ export function ContactEditPage({ contact }: { contact: Contact | null }) {
             <PageHeader
                 title={contact ? "Edit Contact" : "New Contact"}
                 trailing={
-                    <Button size="bar" disabled={!valid} loading={saving} onClick={save}>
-                        Done
-                    </Button>
+                    <Button
+                        size="bar"
+                        className="w-11 !px-0"
+                        aria-label="Done"
+                        icon={<Check className="size-[22px]" strokeWidth={2.6} />}
+                        disabled={!valid}
+                        loading={saving}
+                        onClick={save}
+                    />
                 }
             />
             <SheetBody className="pt-4">

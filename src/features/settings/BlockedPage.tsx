@@ -46,7 +46,7 @@ export function BlockedPage() {
                     />
                 ) : (
                     <div className="px-4 pb-8">
-                        <ul className="bg-cell overflow-hidden rounded-[22px]">
+                        <ul className="bg-cell overflow-hidden rounded-[26px]">
                             {blockedChats.map((b) => (
                                 <BlockedRow
                                     key={b.threadId}

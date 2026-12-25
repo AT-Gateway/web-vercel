@@ -1,8 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppConfig } from '../config';
 import type { createRepo } from '../db/repo';
 import { gen6DigitCode, genPairToken } from '../utils/ids';
+
+const MAX_FAILURES_PER_IP = 10;
+const MAX_FAILURES_TOTAL = 300;
+
+/** The caller's address. Vercel sets x-real-ip itself, so a client can't forge it there. */
+function clientIp(req: FastifyRequest): string {
+  const h = req.headers;
+  const raw = h['x-real-ip'] ?? String(h['x-forwarded-for'] ?? '').split(',')[0];
+  return String(raw || req.ip || 'unknown').trim().slice(0, 64);
+}
 
 export async function registerPairingRoutes(app: FastifyInstance, cfg: AppConfig, repo: ReturnType<typeof createRepo>) {
   // Admin: Android sets a short-lived code on the server.
@@ -57,6 +67,7 @@ export async function registerPairingRoutes(app: FastifyInstance, cfg: AppConfig
     const body = (req.body ?? {}) as any;
     const code = String(body.code ?? '').trim();
     const pwaDeviceId = String(body.pwaDeviceId ?? '').trim();
+    const deviceType = body.deviceType === 'ios' ? ('ios' as const) : ('pwa' as const);
     const deviceLabel = body.deviceLabel ? String(body.deviceLabel).trim() : null;
 
     // Optional for now (E2EE is disabled).
@@ -66,8 +77,16 @@ export async function registerPairingRoutes(app: FastifyInstance, cfg: AppConfig
       return reply.code(400).send({ ok: false, error: 'Missing code or pwaDeviceId' });
     }
 
+    // A 6-digit code is only safe if guessing is slow. The demo code never counts.
+    const ip = clientIp(req);
+    const failures = await repo.countPairFailures(ip);
+    if (failures.fromIp >= MAX_FAILURES_PER_IP || failures.total >= MAX_FAILURES_TOTAL) {
+      return reply.code(429).send({ ok: false, error: 'Too many wrong codes. Wait 10 minutes and try again.' });
+    }
+
     const consumed = await repo.consumeJoinCode(code);
     if (!consumed.ok) {
+      await repo.recordPairFailure(ip);
       return reply
         .code(400)
         .send({ ok: false, error: consumed.reason === 'expired' ? 'Expired code' : 'Invalid code' });
@@ -81,7 +100,7 @@ export async function registerPairingRoutes(app: FastifyInstance, cfg: AppConfig
       pairToken,
       pairingId: join.pairingId,
       deviceId: pwaDeviceId,
-      deviceType: 'pwa',
+      deviceType,
       deviceLabel,
       pubSpkiB64: pwaPubSpkiB64,
     });
@@ -150,7 +169,17 @@ export async function registerPairingRoutes(app: FastifyInstance, cfg: AppConfig
   app.get('/api/pair/devices', async (req) => {
     const p = req.pairAuth!;
     const devices = await repo.listPairTokens(p.pairingId, 50);
-    return { ok: true, devices };
+    // Never the tokens: one device must not be able to act as another.
+    return {
+      ok: true,
+      devices: devices.map((d) => ({
+        deviceId: d.deviceId,
+        deviceType: d.deviceType,
+        deviceLabel: d.deviceLabel,
+        createdAt: d.createdAt,
+        lastSeenAt: d.lastSeenAt,
+      })),
+    };
   });
 
   // Auth: revoke a device by deviceId.

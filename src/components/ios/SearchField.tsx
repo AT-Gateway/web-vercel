@@ -29,6 +29,8 @@ type SearchFieldProps = {
     onFocusChange?: (focused: boolean) => void;
     className?: string;
     autoFocus?: boolean;
+    /** Floating 48pt glass field, for a bar at the bottom of the screen. */
+    glass?: boolean;
 };
 
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
@@ -42,6 +44,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
             onFocusChange,
             className,
             autoFocus,
+            glass = false,
         },
         ref
     ) {
@@ -50,10 +53,20 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
 
         return (
             <div className={cn("flex items-center", className)}>
-                <div className="bg-fill-3 relative flex h-9 min-w-0 flex-1 items-center rounded-full">
+                <div
+                    className={cn(
+                        "relative flex min-w-0 flex-1 items-center rounded-full",
+                        glass ? "glass h-12" : "bg-fill-3 h-9"
+                    )}
+                >
                     <Search
                         aria-hidden
-                        className="text-label-2 pointer-events-none absolute left-2.5 size-[17px]"
+                        className={cn(
+                            "pointer-events-none absolute",
+                            glass
+                                ? "text-label left-4 size-[19px]"
+                                : "text-label-2 left-2.5 size-[17px]"
+                        )}
                         strokeWidth={2.4}
                     />
                     <input
@@ -90,7 +103,12 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
                                 e.currentTarget.blur();
                             }
                         }}
-                        className="text-body h-full w-full min-w-0 bg-transparent pr-9 pl-[34px] outline-none"
+                        className={cn(
+                            "text-body h-full w-full min-w-0 bg-transparent outline-none",
+                            glass
+                                ? "placeholder:text-label-2 pr-11 pl-[44px]"
+                                : "pr-9 pl-[34px]"
+                        )}
                     />
                     {value ? (
                         <button
@@ -98,7 +116,10 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
                             aria-label="Clear search"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => onChange("")}
-                            className="tap text-label-3 absolute right-0 flex size-9 items-center justify-center before:absolute before:-inset-1 before:content-['']"
+                            className={cn(
+                                "tap text-label-3 absolute right-0 flex items-center justify-center before:absolute before:-inset-1 before:content-['']",
+                                glass ? "size-12" : "size-9"
+                            )}
                         >
                             <ClearGlyph />
                         </button>

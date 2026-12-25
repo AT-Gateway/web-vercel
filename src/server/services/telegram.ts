@@ -181,7 +181,7 @@ export function parseTelegramText(raw: string): TgCmd {
 export function telegramHelpText(isLinked = true) {
   if (!isLinked) {
     return [
-      '✨ SMS Gateway Telegram Bot',
+      '✨ AT Gateway Telegram Bot',
       '',
       'This chat is not connected yet.',
       '',
@@ -196,7 +196,7 @@ export function telegramHelpText(isLinked = true) {
   }
 
   return [
-    '✨ SMS Gateway Telegram Bot',
+    '✨ AT Gateway Telegram Bot',
     '',
     'Send an SMS:',
     '• /sms <number-or-contact> <message>   uses your sending SIM',

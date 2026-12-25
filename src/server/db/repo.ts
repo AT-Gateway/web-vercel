@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import { createPhoneRepo } from './phoneRepo';
 import { FA_FOLD_FROM, FA_FOLD_TO, normalizePhone, safePreview } from '../utils/phone';
 
-export type DeviceType = 'pwa' | 'telegram' | 'android' | 'other';
+export type DeviceType = 'pwa' | 'ios' | 'telegram' | 'android' | 'other';
 export type MessageDirection = 'in' | 'out';
 export type MessageStatus = 'received' | 'queued' | 'sent' | 'failed';
 export type MessageCreatedBy = 'android' | 'pwa' | 'telegram';
@@ -52,6 +53,8 @@ export type ConversationRow = {
   lastBodyIsEncrypted: 0 | 1;
   unreadCount: number;
   blocked: boolean;
+  muted: boolean;
+  pinned: boolean;
 };
 
 export type ContactRow = {
@@ -685,8 +688,7 @@ export function createRepo(pool: Pool) {
       `
       SELECT device_id, device_type, device_label,
              EXTRACT(EPOCH FROM created_at) * 1000 AS created_at_ms,
-             EXTRACT(EPOCH FROM last_seen_at) * 1000 AS last_seen_at_ms,
-             token
+             EXTRACT(EPOCH FROM last_seen_at) * 1000 AS last_seen_at_ms
       FROM pair_tokens
       WHERE pairing_id = $1
       ORDER BY created_at DESC
@@ -700,7 +702,6 @@ export function createRepo(pool: Pool) {
       deviceLabel: row.device_label ? String(row.device_label) : null,
       createdAt: Number(row.created_at_ms),
       lastSeenAt: row.last_seen_at_ms ? Number(row.last_seen_at_ms) : null,
-      pairToken: String(row.token),
     }));
   }
 
@@ -976,12 +977,16 @@ export function createRepo(pool: Pool) {
         p.gateway_device_id,
         COALESCE(ct_exact.display_name, ct_tail.display_name) AS peer_name,
         (b.thread_id IS NOT NULL) AS blocked,
+        (mu.thread_id IS NOT NULL) AS muted,
+        (pi.thread_id IS NOT NULL) AS pinned,
         COALESCE(u.unread, 0) AS unread_count
       FROM latest l
       JOIN pairings p ON p.id = l.pairing_id
       LEFT JOIN contacts ct_exact ON ct_exact.gateway_device_id = p.gateway_device_id AND ct_exact.norm = l.peer_norm
       LEFT JOIN contacts ct_tail ON ct_tail.gateway_device_id = p.gateway_device_id AND ct_tail.tail = l.peer_tail
       LEFT JOIN blocked_chats b ON b.pairing_id = l.pairing_id AND b.thread_id = l.thread_id
+      LEFT JOIN muted_chats mu ON mu.pairing_id = l.pairing_id AND mu.thread_id = l.thread_id
+      LEFT JOIN pinned_chats pi ON pi.pairing_id = l.pairing_id AND pi.thread_id = l.thread_id
       LEFT JOIN unread u ON u.thread_id = l.thread_id
       ORDER BY l.last_message_ts_ms DESC
       LIMIT $2
@@ -998,6 +1003,8 @@ export function createRepo(pool: Pool) {
       lastBodyIsEncrypted: row.last_body_is_encrypted ? 1 : 0,
       unreadCount: Number(row.unread_count ?? 0),
       blocked: row.blocked === true,
+      muted: row.muted === true,
+      pinned: row.pinned === true,
     }));
   }
 
@@ -1628,10 +1635,7 @@ export function createRepo(pool: Pool) {
   }
 
   async function claimOutbox(gatewayDeviceId: string, limit: number, claimTtlMs: number): Promise<OutboxItem[]> {
-    await upsertGatewayDevice(gatewayDeviceId);
-    // Only outbox polls count as gateway liveness (web sends also bump last_seen_at).
-    await pool.query('UPDATE gateway_devices SET last_poll_at = now() WHERE id = $1', [gatewayDeviceId]);
-
+    // Liveness is recorded by touchGatewayPoll, which the outbox route calls first.
     const staleBefore = new Date(Date.now() - claimTtlMs);
 
     const client = await pool.connect();
@@ -1705,17 +1709,22 @@ export function createRepo(pool: Pool) {
     }
   }
 
-  async function updateOutboxStatus(id: string, status: 'sent' | 'failed') {
+  /** Returns false when the message already had this status (a repeated report). */
+  async function updateOutboxStatus(id: string, status: 'sent' | 'failed'): Promise<boolean> {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('UPDATE messages SET status = $2 WHERE id = $1', [id, status]);
+      const updated = await client.query(
+        'UPDATE messages SET status = $2 WHERE id = $1 AND status IS DISTINCT FROM $2',
+        [id, status]
+      );
       await client.query('DELETE FROM outbox WHERE message_id = $1', [id]);
       await client.query(
         'INSERT INTO delivery_receipts(message_id, kind) VALUES ($1, $2)',
         [id, status]
       );
       await client.query('COMMIT');
+      return (updated.rowCount ?? 0) > 0;
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -1827,6 +1836,9 @@ export function createRepo(pool: Pool) {
     updateOutboxStatus,
     markDelivered,
     getGatewayIdleMs,
+
+    // phone status, calls, remote actions, push settings
+    ...createPhoneRepo(pool),
 
     // util
     normalizePhone,

@@ -1,4 +1,4 @@
-# SMS Gateway Web + API
+# AT Gateway Web + API
 
 This is now a single deployable Next.js project for Vercel.
 

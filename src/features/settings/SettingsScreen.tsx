@@ -6,9 +6,9 @@ import {
     Copy,
     Hand,
     KeyRound,
+    MonitorSmartphone,
     Moon,
     Send,
-    Smartphone,
     Sun,
     SunMoon,
     UsersRound,
@@ -21,19 +21,13 @@ import {
     type TelegramStatusRes,
 } from "@/lib/api";
 import { formatCountdown, pluralize } from "@/lib/format";
-import {
-    currentPushEnabled,
-    disablePush,
-    enablePush,
-    prefetchVapidKey,
-    pushSupport,
-} from "@/lib/push";
-import { isIOS, isStandalone } from "@/lib/device";
+import { currentPushEnabled } from "@/lib/push";
 import { cn } from "@/lib/utils";
-import { Sheet, SheetBody, SheetHeader } from "@/components/ios/Sheet";
+import { PageSurface } from "@/components/ios/Sheet";
+import { Screen } from "@/components/ios/Screen";
+import { useBackDismiss } from "@/hooks/useBackDismiss";
 import { Button } from "@/components/ios/Button";
 import { IconTile, List, Row, Section } from "@/components/ios/List";
-import { Switch } from "@/components/ios/Switch";
 import { SegmentedControl } from "@/components/ios/SegmentedControl";
 import { Spinner } from "@/components/ios/Spinner";
 import { useConfirm } from "@/components/ios/ConfirmDialog";
@@ -44,7 +38,6 @@ import { useApp } from "@/features/app/AppProvider";
 import { AppIcon } from "@/components/ios/AppIcon";
 import {
     PAGE_TITLES,
-    PageTitle,
     type SettingsPage,
     SettingsNavContext,
     useSettingsNav,
@@ -53,6 +46,7 @@ import { TelegramPage } from "@/features/settings/TelegramPage";
 import { ContactsPage, ContactEditPage } from "@/features/settings/ContactsPage";
 import { BlockedPage } from "@/features/settings/BlockedPage";
 import { DevicesPage } from "@/features/settings/DevicesPage";
+import { NotificationsPage } from "@/features/settings/NotificationsPage";
 
 function useNow(active: boolean) {
     const [now, setNow] = useState(() => Date.now());
@@ -76,22 +70,10 @@ function formatIdle(ms: number): string {
 /** While an invite code is live, how often to look for the device that uses it. */
 const INVITE_POLL_MS = 4000;
 
-export function SettingsSheet({
-    open,
-    onOpenChange,
-}: {
-    open: boolean;
-    onOpenChange: (o: boolean) => void;
-}) {
+/** The Settings tab: a stack of pages that slide in from the side. */
+export function SettingsScreen({ active }: { active: boolean }) {
     const [stack, setStack] = useState<SettingsPage[]>([{ name: "root" }]);
     const [direction, setDirection] = useState<"push" | "pop" | null>(null);
-
-    useEffect(() => {
-        if (open) {
-            setStack([{ name: "root" }]);
-            setDirection(null);
-        }
-    }, [open]);
 
     const push = useCallback((p: SettingsPage) => {
         setDirection("push");
@@ -102,13 +84,20 @@ export function SettingsSheet({
         setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
     }, []);
 
-    // Android Back pops a pushed page first, then closes the sheet.
+    // Android Back pops a pushed page; tapping the open tab again goes to the first page.
+    useBackDismiss(active && stack.length > 1, pop);
     const depth = useRef(stack.length);
     depth.current = stack.length;
-    const onBack = useCallback(() => {
-        if (depth.current > 1) pop();
-        else onOpenChange(false);
-    }, [pop, onOpenChange]);
+    useEffect(() => {
+        const onRetap = (e: Event) => {
+            if ((e as CustomEvent).detail !== "settings" || depth.current === 1) return;
+            e.preventDefault();
+            setDirection("pop");
+            setStack([{ name: "root" }]);
+        };
+        window.addEventListener("app:tab-again", onRetap);
+        return () => window.removeEventListener("app:tab-again", onRetap);
+    }, []);
 
     const page = stack[stack.length - 1];
     const previous = stack[stack.length - 2];
@@ -116,19 +105,13 @@ export function SettingsSheet({
         () => ({
             push,
             pop,
-            close: () => onOpenChange(false),
             previousTitle: previous ? PAGE_TITLES[previous.name] : "Settings",
         }),
-        [push, pop, onOpenChange, previous]
+        [push, pop, previous]
     );
 
     return (
-        <Sheet
-            open={open}
-            onOpenChange={onOpenChange}
-            onBack={onBack}
-            description="App settings"
-        >
+        <PageSurface>
             <SettingsNavContext.Provider value={nav}>
                 <div
                     key={stack.length}
@@ -136,12 +119,13 @@ export function SettingsSheet({
                         if (e.target === e.currentTarget) setDirection(null);
                     }}
                     className={cn(
-                        "bg-grouped flex min-h-0 flex-1 flex-col",
+                        "bg-grouped flex h-full min-h-0 flex-col",
                         direction === "push" && "animate-push-in",
                         direction === "pop" && "animate-pop-back"
                     )}
                 >
                     {page.name === "root" ? <RootPage /> : null}
+                    {page.name === "notifications" ? <NotificationsPage /> : null}
                     {page.name === "telegram" ? <TelegramPage /> : null}
                     {page.name === "contacts" ? <ContactsPage /> : null}
                     {page.name === "contact-edit" ? (
@@ -151,7 +135,7 @@ export function SettingsSheet({
                     {page.name === "devices" ? <DevicesPage /> : null}
                 </div>
             </SettingsNavContext.Provider>
-        </Sheet>
+        </PageSurface>
     );
 }
 
@@ -163,9 +147,7 @@ function RootPage() {
     const [appearance, setAppearance] = useAppearance();
     const [glassTint, setGlassTint] = useGlassTint();
 
-    const [pushOn, setPushOn] = useState(false);
-    const [pushBusy, setPushBusy] = useState(false);
-    const support = useMemo(() => pushSupport(), []);
+    const [pushOn, setPushOn] = useState<boolean | null>(null);
 
     const [telegram, setTelegram] = useState<TelegramStatusRes | null>(null);
     const [devices, setDevices] = useState<Device[] | null>(null);
@@ -184,16 +166,13 @@ function RootPage() {
     useEffect(() => {
         currentPushEnabled().then(setPushOn);
         if (!session) return;
-        // Fetched now so turning notifications on can ask for permission
-        // straight away, while the tap still counts as a user gesture.
-        if (support.supported) void prefetchVapidKey();
         telegramStatus(session.pairToken)
             .then(setTelegram)
             .catch(() => {});
         listDevices(session.pairToken)
             .then((r) => setDevices(r.devices ?? []))
             .catch(() => {});
-    }, [session, support.supported]);
+    }, [session]);
 
     // While an invite code is up, watch for the browser that redeems it.
     useEffect(() => {
@@ -213,7 +192,9 @@ function RootPage() {
                     return;
                 }
                 const joined = list.find(
-                    (d) => d.deviceType === "pwa" && !known?.has(d.deviceId)
+                    (d) =>
+                        (d.deviceType === "pwa" || d.deviceType === "ios") &&
+                        !known?.has(d.deviceId)
                 );
                 if (joined) {
                     cancelled = true;
@@ -242,28 +223,6 @@ function RootPage() {
     }, [session, inviteCode, toast]);
 
     if (!session) return null;
-
-    const togglePush = async (next: boolean) => {
-        setPushBusy(true);
-        try {
-            if (next) {
-                await enablePush(session.pairToken);
-                toast({ title: "Notifications On", tone: "success" });
-            } else {
-                await disablePush();
-                toast({ title: "Notifications Off" });
-            }
-            setPushOn(next);
-        } catch (e) {
-            toast({
-                title: "Couldn't Turn On Notifications",
-                body: e instanceof Error ? e.message : undefined,
-                tone: "error",
-            });
-        } finally {
-            setPushBusy(false);
-        }
-    };
 
     const generateInvite = async () => {
         setInviteBusy(true);
@@ -307,13 +266,6 @@ function RootPage() {
               ? "Android gateway · Online"
               : `Android gateway · Last seen ${formatIdle(gatewayIdleMs)} ago`;
 
-    const pushFooter =
-        isIOS() && !isStandalone()
-            ? "Add this app to your Home Screen to get notifications, then use Invite Another Device below to get a code for the Home Screen app."
-            : !support.supported
-              ? support.reason
-              : "Get notified on this device when a new SMS arrives.";
-
     const telegramValue = !telegram
         ? undefined
         : !telegram.configured
@@ -324,22 +276,14 @@ function RootPage() {
 
     return (
         <>
-            <SheetHeader
-                title={<PageTitle>Settings</PageTitle>}
-                trailing={
-                    <Button variant="glass" tone="label" size="bar" onClick={nav.close}>
-                        Done
-                    </Button>
-                }
-            />
-            <SheetBody className="pt-2">
+            <Screen title="Settings" grouped>
                 <List>
                     <Section>
                         <div className="flex items-center gap-4 px-4 py-3.5">
                             <AppIcon size={60} />
                             <div className="flex min-w-0 flex-col">
                                 <span className="text-title-3 flex items-center gap-2 font-semibold">
-                                    SMS Gateway
+                                    AT Gateway
                                     {session.demo ? (
                                         <span className="bg-green/15 text-caption-1 text-green rounded-full px-2 py-px font-semibold">
                                             Demo
@@ -353,7 +297,7 @@ function RootPage() {
                         </div>
                     </Section>
 
-                    <Section footer={pushFooter}>
+                    <Section>
                         <Row
                             icon={
                                 <IconTile className="bg-red">
@@ -361,18 +305,9 @@ function RootPage() {
                                 </IconTile>
                             }
                             title="Notifications"
-                            accessory={
-                                pushBusy ? (
-                                    <Spinner size={18} />
-                                ) : (
-                                    <Switch
-                                        checked={pushOn}
-                                        onChange={togglePush}
-                                        disabled={!support.supported}
-                                        label="Notifications"
-                                    />
-                                )
-                            }
+                            value={pushOn === null ? undefined : pushOn ? "On" : "Off"}
+                            accessory="chevron"
+                            onClick={() => nav.push({ name: "notifications" })}
                         />
                     </Section>
 
@@ -417,7 +352,7 @@ function RootPage() {
                         <Row
                             icon={
                                 <IconTile className="bg-blue">
-                                    <Smartphone />
+                                    <MonitorSmartphone />
                                 </IconTile>
                             }
                             title="Devices"
@@ -592,7 +527,7 @@ function RootPage() {
                         </Section>
                     )}
                 </List>
-            </SheetBody>
+            </Screen>
             {confirmNode}
         </>
     );

@@ -22,16 +22,22 @@ import {
     listBlockedChats,
     listConversations,
     listMessages,
+    markCallsSeen,
     markThreadRead,
     markThreadUnread,
     type Message,
     isAuthError,
     pairMe,
+    phoneInfo,
+    type PhoneSim,
     revokeDevice,
     sendSms,
+    setThreadMuted as apiSetThreadMuted,
+    setThreadPinned as apiSetThreadPinned,
     unblockThread as apiUnblockThread,
     upsertContact,
 } from "@/lib/api";
+import { newId } from "@/lib/id";
 import { threadIdForPeer } from "@/lib/phone";
 import { disablePush, resyncPush } from "@/lib/push";
 import {
@@ -104,6 +110,8 @@ export type AppState = {
 
     simSlot: 0 | 1;
     setSimSlot: (slot: 0 | 1) => void;
+    /** SIM cards in the phone; empty when it hasn't said (older gateway apps). */
+    phoneSims: PhoneSim[];
 
     sendMessage: (text: string) => Promise<void>;
     /** Local rows resend with the same id and SIM; failed server rows may pick a SIM. */
@@ -115,6 +123,10 @@ export type AppState = {
     deleteThread: (threadId: string) => Promise<boolean>;
     markUnread: (threadId: string) => void;
     markRead: (threadId: string) => void;
+    /** Stops (or restores) this conversation's notifications on every device. */
+    setMuted: (threadId: string, muted: boolean) => Promise<void>;
+    /** Keeps this conversation at the top of the list, on every device. */
+    setPinned: (threadId: string, pinned: boolean) => Promise<void>;
     saveContact: (displayName: string, number: string) => Promise<Contact | null>;
 
     /** Copies a verification code with a toast; falls back to a tap-to-copy toast. */
@@ -126,6 +138,10 @@ export type AppState = {
     gatewayIdleMs: number | null;
 
     unreadTotal: number;
+    /** Missed calls nobody has looked at yet. */
+    missedCalls: number;
+    /** Marks missed calls as looked at, here and on every other device. */
+    seeCalls: () => Promise<void>;
 };
 
 export const AppContext = createContext<AppState | null>(null);
@@ -153,25 +169,23 @@ function clearThreadNotifications(threadId: string) {
         .catch(() => {});
 }
 
+/** Dismisses call notifications, e.g. once the calls have been looked at. */
+function clearCallNotifications() {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.ready
+        .then((reg) => reg.getNotifications())
+        .then((list) =>
+            list.filter((n) => n.tag.startsWith("call-")).forEach((n) => n.close())
+        )
+        .catch(() => {});
+}
+
 function errorText(e: unknown): string | undefined {
     return e instanceof Error ? e.message : undefined;
 }
 
 function isAbort(e: unknown): boolean {
     return (e as Error | null)?.name === "AbortError";
-}
-
-/** A v4 UUID, also outside secure contexts where crypto.randomUUID is missing. */
-function newId(): string {
-    const c = typeof crypto !== "undefined" ? crypto : undefined;
-    if (typeof c?.randomUUID === "function") return c.randomUUID();
-    const b = new Uint8Array(16);
-    if (c?.getRandomValues) c.getRandomValues(b);
-    else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 // ---------- structural sharing ----------
@@ -329,11 +343,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         Record<string, OlderMessagesState>
     >({});
     const [simSlot, setSimSlotState] = useState<0 | 1>(0);
+    const [phoneSims, setPhoneSims] = useState<PhoneSim[]>([]);
     // Names for threads opened from contacts before any message exists.
     const [pendingNames, setPendingNames] = useState<Record<string, string>>({});
     const [online, setOnline] = useState(true);
     const [failing, setFailing] = useState(false);
     const [gatewayIdleMs, setGatewayIdleMs] = useState<number | null>(null);
+    const [missedCalls, setMissedCalls] = useState(0);
 
     const urlThreadId = params.get("tid");
     const urlPeer = params.get("peer");
@@ -473,6 +489,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setPendingNames({});
         setFailing(false);
         setGatewayIdleMs(null);
+        setMissedCalls(0);
+        setPhoneSims([]);
     }, []);
 
     // ---------- session ----------
@@ -570,10 +588,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const signOut = useCallback(() => {
         const token = sessionRef.current?.pairToken;
-        // Best effort: revoke this browser's token on the server too.
-        if (token) revokeDevice(token, getOrCreateDeviceId()).catch(() => {});
-        // Unsubscribe so the Notifications switch reads Off after signing back in.
-        disablePush().catch(() => {});
+        // Unsubscribe so the Notifications switch reads Off after signing back in, then
+        // (best effort) revoke this browser's token on the server too.
+        disablePush(token)
+            .catch(() => {})
+            .then(() => (token ? revokeDevice(token, getOrCreateDeviceId()) : null))
+            .catch(() => {});
         clearPairToken();
         clearSession();
         resetData();
@@ -635,6 +655,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 pollFailures.current = 0;
                 setFailing(false);
 
+                setMissedCalls(res.missedCalls ?? 0);
                 const raw = res.gatewayIdleMs;
                 const idle =
                     typeof raw === "number" && Number.isFinite(raw)
@@ -1044,13 +1065,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 const tid = u.searchParams.get("tid");
                 const peer = u.searchParams.get("peer") ?? "";
                 const code = u.searchParams.get("code");
-                window.dispatchEvent(new Event("app:external-open"));
+                const screen = u.searchParams.get("open");
+                window.dispatchEvent(
+                    new CustomEvent("app:external-open", { detail: { screen } })
+                );
                 if (tid || peer) openThread({ threadId: tid ?? undefined, peer });
                 if (code) copyCode(code);
             } else if (data.type === "sms") {
                 void refreshConversations({ background: true });
                 const tid = typeof data.threadId === "string" ? data.threadId : null;
                 if (tid && activeRef.current === tid) void refreshThread(tid);
+            } else if (data.type === "calls") {
+                void refreshConversations({ background: true });
+                window.dispatchEvent(new Event("app:calls"));
             } else if (data.type === "push-resync") {
                 const s = sessionRef.current;
                 if (s) resyncPush(s.pairToken).catch(() => {});
@@ -1112,7 +1139,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     // App icon badge + tab title, like the Messages badge on the Home Screen.
     useEffect(() => {
-        const title = unreadTotal > 0 ? `(${unreadTotal}) Messages` : "Messages";
+        const title = unreadTotal > 0 ? `(${unreadTotal}) AT Gateway` : "AT Gateway";
         document.title = title;
         // Next.js re-applies the metadata title after client navigations
         // (opening/closing a thread), so restore ours whenever it changes.
@@ -1131,17 +1158,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 setAppBadge?: (n?: number) => Promise<void>;
                 clearAppBadge?: () => Promise<void>;
             };
-            if (unreadTotal > 0) nav.setAppBadge?.(unreadTotal).catch(() => {});
+            // Same count the server puts in each push (services/notify.ts).
+            const badge = unreadTotal + missedCalls;
+            if (badge > 0) nav.setAppBadge?.(badge).catch(() => {});
             else nav.clearAppBadge?.().catch(() => {});
         }
         return () => observer.disconnect();
-    }, [unreadTotal, conversationsFresh]);
+    }, [unreadTotal, missedCalls, conversationsFresh]);
 
     // ---------- actions ----------
     const setSimSlot = useCallback((slot: 0 | 1) => {
         setSimSlotState(slot);
         saveSimSlot(slot);
     }, []);
+
+    // Learn which SIM cards the phone has. With only one there is no choice to make, and
+    // sending from the empty slot would fail, so that card is picked.
+    useEffect(() => {
+        if (!session) return;
+        let cancelled = false;
+        const learn = () => {
+            if (document.visibilityState !== "visible") return;
+            phoneInfo(session.pairToken)
+                .then((r) => {
+                    const sims = r.status?.sims ?? [];
+                    if (cancelled || !sims.length) return;
+                    setPhoneSims(sims);
+                    if (sims.length === 1) setSimSlot(sims[0].slot === 1 ? 1 : 0);
+                })
+                .catch(() => {});
+        };
+        learn();
+        document.addEventListener("visibilitychange", learn);
+        return () => {
+            cancelled = true;
+            document.removeEventListener("visibilitychange", learn);
+        };
+    }, [session, setSimSlot]);
 
     /**
      * Sends one message. The id doubles as the server's idempotency key, so
@@ -1534,6 +1587,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         [refreshConversations, toast]
     );
 
+    const setPinned = useCallback(
+        async (threadId: string, pinned: boolean) => {
+            const s = sessionRef.current;
+            if (!s) return;
+            const apply = (value: boolean) =>
+                setConversations((list) =>
+                    list.map((c) =>
+                        c.threadId === threadId ? { ...c, pinned: value } : c
+                    )
+                );
+            apply(pinned);
+            try {
+                await apiSetThreadPinned(s.pairToken, threadId, pinned);
+            } catch (e) {
+                apply(!pinned);
+                toast({
+                    title: pinned ? "Couldn't Pin" : "Couldn't Unpin",
+                    body: errorText(e),
+                    tone: "error",
+                });
+            }
+        },
+        [toast]
+    );
+
+    const setMuted = useCallback(
+        async (threadId: string, muted: boolean) => {
+            const s = sessionRef.current;
+            if (!s) return;
+            const apply = (value: boolean) => {
+                mutationSeq.current++;
+                setConversations((prev) =>
+                    prev.map((c) =>
+                        c.threadId === threadId ? { ...c, muted: value } : c
+                    )
+                );
+            };
+            apply(muted);
+            try {
+                await apiSetThreadMuted(s.pairToken, threadId, muted);
+                toast({
+                    title: muted ? "Conversation Muted" : "Conversation Unmuted",
+                    body: muted
+                        ? "Verification codes from it still notify you."
+                        : undefined,
+                });
+            } catch (e) {
+                apply(!muted);
+                toast({
+                    title: muted ? "Couldn't Mute" : "Couldn't Unmute",
+                    body: errorText(e),
+                    tone: "error",
+                });
+            }
+        },
+        [toast]
+    );
+
+    const seeCalls = useCallback(async () => {
+        const s = sessionRef.current;
+        if (!s) return;
+        clearCallNotifications();
+        try {
+            await markCallsSeen(s.pairToken);
+            mutationSeq.current++;
+            setMissedCalls(0);
+        } catch {
+            // The count stays until the next time the calls are opened.
+        }
+    }, []);
+
     const saveContact = useCallback(
         async (displayName: string, number: string) => {
             const s = sessionRef.current;
@@ -1587,6 +1711,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             closeThread,
             simSlot,
             setSimSlot,
+            phoneSims,
             sendMessage,
             retryMessage,
             discardMessage,
@@ -1595,11 +1720,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             deleteThread,
             markUnread,
             markRead,
+            setMuted,
+            setPinned,
             saveContact,
             copyCode,
             connection,
             gatewayIdleMs,
             unreadTotal,
+            missedCalls,
+            seeCalls,
         }),
         [
             session,
@@ -1628,6 +1757,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             closeThread,
             simSlot,
             setSimSlot,
+            phoneSims,
             sendMessage,
             retryMessage,
             discardMessage,
@@ -1636,11 +1766,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             deleteThread,
             markUnread,
             markRead,
+            setMuted,
+            setPinned,
             saveContact,
             copyCode,
             connection,
             gatewayIdleMs,
             unreadTotal,
+            missedCalls,
+            seeCalls,
         ]
     );
 

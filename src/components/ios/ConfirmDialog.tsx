@@ -3,7 +3,6 @@
 import React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
-import { useIsCompact } from "@/hooks/useMediaQuery";
 import { useBackDismiss } from "@/hooks/useBackDismiss";
 
 export type ConfirmOptions = {
@@ -14,8 +13,7 @@ export type ConfirmOptions = {
 };
 
 /**
- * Destructive confirmation: an action sheet anchored to the bottom on iPhone,
- * a centered alert on wider screens — as UIKit presents confirmationDialog.
+ * Confirmation: a centered glass alert with capsule buttons, as iOS 26 and later show it.
  */
 export function ConfirmDialog({
     open,
@@ -30,7 +28,6 @@ export function ConfirmDialog({
     onOpenChange: (open: boolean) => void;
     onConfirm: () => void;
 }) {
-    const compact = useIsCompact();
     useBackDismiss(open, () => onOpenChange(false));
 
     const confirm = () => {
@@ -43,91 +40,46 @@ export function ConfirmDialog({
         <Dialog.Root open={open} onOpenChange={onOpenChange}>
             <Dialog.Portal>
                 <Dialog.Overlay className="data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in fixed inset-0 z-[70] bg-[var(--scrim)]" />
-                {compact ? (
-                    <Dialog.Content
-                        className={cn(
-                            "fixed inset-x-2 bottom-0 z-[70] flex flex-col gap-2 pb-[max(8px,var(--safe-bottom))] outline-none",
-                            "data-[state=closed]:animate-sheet-out data-[state=open]:animate-sheet-in"
+                <Dialog.Content
+                    className={cn(
+                        "glass-strong fixed top-1/2 left-1/2 z-[70] w-[300px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[34px] outline-none",
+                        "data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+                    )}
+                >
+                    <div className="px-6 pt-5 pb-5 text-start">
+                        <Dialog.Title className="text-headline">{title}</Dialog.Title>
+                        {message ? (
+                            <Dialog.Description className="text-subhead text-label-2 mt-1.5">
+                                {message}
+                            </Dialog.Description>
+                        ) : (
+                            <Dialog.Description className="sr-only">
+                                {title}
+                            </Dialog.Description>
                         )}
-                    >
-                        <div className="glass-strong overflow-hidden rounded-[22px]">
-                            <div className="px-4 pt-3.5 pb-3 text-center">
-                                <Dialog.Title className="text-footnote text-label-2 font-semibold">
-                                    {title}
-                                </Dialog.Title>
-                                {message ? (
-                                    <Dialog.Description className="text-footnote text-label-2 mt-1">
-                                        {message}
-                                    </Dialog.Description>
-                                ) : (
-                                    <Dialog.Description className="sr-only">
-                                        {title}
-                                    </Dialog.Description>
-                                )}
-                            </div>
-                            <button
-                                type="button"
-                                onClick={confirm}
-                                className={cn(
-                                    "tap hairline-t text-title-3 active:bg-fill-3 min-h-[57px] w-full",
-                                    destructive ? "text-red" : "text-tint"
-                                )}
-                            >
-                                {confirmLabel}
-                            </button>
-                        </div>
+                    </div>
+                    <div className="flex gap-2 px-3.5 pb-3.5">
                         <Dialog.Close asChild>
                             <button
                                 type="button"
                                 autoFocus
-                                className="tap glass-strong text-title-3 text-tint min-h-[57px] w-full rounded-[22px] font-semibold active:brightness-95"
+                                className="tap bg-fill-3 text-body min-h-12 flex-1 rounded-full font-semibold active:brightness-90"
                             >
                                 Cancel
                             </button>
                         </Dialog.Close>
-                    </Dialog.Content>
-                ) : (
-                    <Dialog.Content
-                        className={cn(
-                            "glass-strong fixed top-1/2 left-1/2 z-[70] w-[300px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[26px] outline-none",
-                            "data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
-                        )}
-                    >
-                        <div className="px-5 pt-5 pb-4 text-center">
-                            <Dialog.Title className="text-headline">{title}</Dialog.Title>
-                            {message ? (
-                                <Dialog.Description className="text-footnote text-label mt-1">
-                                    {message}
-                                </Dialog.Description>
-                            ) : (
-                                <Dialog.Description className="sr-only">
-                                    {title}
-                                </Dialog.Description>
+                        <button
+                            type="button"
+                            onClick={confirm}
+                            className={cn(
+                                "tap text-body min-h-12 flex-1 rounded-full font-semibold text-white active:brightness-90",
+                                destructive ? "bg-red" : "bg-tint"
                             )}
-                        </div>
-                        <div className="flex gap-2 px-4 pb-4">
-                            <Dialog.Close asChild>
-                                <button
-                                    type="button"
-                                    autoFocus
-                                    className="tap bg-fill-3 text-body min-h-11 flex-1 rounded-full font-semibold active:brightness-90"
-                                >
-                                    Cancel
-                                </button>
-                            </Dialog.Close>
-                            <button
-                                type="button"
-                                onClick={confirm}
-                                className={cn(
-                                    "tap text-body min-h-11 flex-1 rounded-full font-semibold text-white active:brightness-90",
-                                    destructive ? "bg-red" : "bg-tint"
-                                )}
-                            >
-                                {confirmLabel}
-                            </button>
-                        </div>
-                    </Dialog.Content>
-                )}
+                        >
+                            {confirmLabel}
+                        </button>
+                    </div>
+                </Dialog.Content>
             </Dialog.Portal>
         </Dialog.Root>
     );

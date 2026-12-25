@@ -17,6 +17,8 @@ export type PushOptions = {
   TTL?: number;
   /** Collapses pending messages with the same topic (max 32 URL-safe base64 chars). */
   topic?: string;
+  /** Milliseconds before giving up on the push service. */
+  timeout?: number;
 };
 
 export async function sendPush(subscription: webpush.PushSubscription, payload: any, opts?: PushOptions) {

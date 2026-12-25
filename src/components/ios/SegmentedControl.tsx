@@ -33,14 +33,14 @@ export function SegmentedControl<T extends string>({
         <div
             role="radiogroup"
             aria-label={label}
-            className={cn("bg-fill-3 relative grid rounded-[9px] p-[2px]", className)}
+            className={cn("bg-fill-3 relative grid rounded-full p-[3px]", className)}
             style={{ gridTemplateColumns: `repeat(${segments.length}, minmax(0, 1fr))` }}
         >
             <span
                 aria-hidden
-                className="bg-cell ease-ios absolute top-[2px] bottom-[2px] left-[2px] rounded-[7px] shadow-[0_3px_8px_rgb(0_0_0/0.12),0_3px_1px_rgb(0_0_0/0.04)] transition-transform duration-300 dark:bg-[#636366]"
+                className="bg-cell ease-ios absolute top-[3px] bottom-[3px] left-[3px] rounded-full shadow-[0_3px_8px_rgb(0_0_0/0.12),0_3px_1px_rgb(0_0_0/0.04)] transition-transform duration-300 dark:bg-[#636366]"
                 style={{
-                    width: `calc((100% - 4px) / ${segments.length})`,
+                    width: `calc((100% - 6px) / ${segments.length})`,
                     transform: `translateX(${index * 100}%)`,
                 }}
             />
@@ -51,7 +51,7 @@ export function SegmentedControl<T extends string>({
                         key={s.value}
                         className={cn(
                             "tap text-footnote relative z-10 flex min-h-8 items-center justify-center gap-1.5 px-2",
-                            "has-[:focus-visible]:outline-tint/50 transition-[font-weight] has-[:focus-visible]:rounded-[7px] has-[:focus-visible]:outline-3",
+                            "has-[:focus-visible]:outline-tint/50 transition-[font-weight] has-[:focus-visible]:rounded-full has-[:focus-visible]:outline-3",
                             selected ? "font-semibold" : "font-medium"
                         )}
                     >

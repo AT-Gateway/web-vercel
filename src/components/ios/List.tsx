@@ -13,9 +13,7 @@ export function List({
     className?: string;
 }) {
     return (
-        <div className={cn("flex flex-col gap-[35px] px-4 pb-10", className)}>
-            {children}
-        </div>
+        <div className={cn("flex flex-col gap-7 px-4 pb-10", className)}>{children}</div>
     );
 }
 
@@ -33,13 +31,13 @@ export function Section({
     return (
         <section className={cn("flex flex-col", className)}>
             {header ? (
-                <h3 className="text-footnote text-label-2 mb-[7px] px-4 font-normal uppercase">
+                <h3 className="text-subhead text-label-2 mb-2 px-4 font-semibold">
                     {header}
                 </h3>
             ) : null}
-            <div className="bg-cell overflow-hidden rounded-[22px]">{children}</div>
+            <div className="bg-cell overflow-hidden rounded-[26px]">{children}</div>
             {footer ? (
-                <div className="text-footnote text-label-2 mt-[7px] px-4">{footer}</div>
+                <div className="text-footnote text-label-2 mt-2 px-4">{footer}</div>
             ) : null}
         </section>
     );
@@ -57,7 +55,7 @@ export function IconTile({
         <span
             aria-hidden
             className={cn(
-                "flex size-[29px] shrink-0 items-center justify-center rounded-[8px] text-white [&_svg]:size-[18px]",
+                "flex size-[30px] shrink-0 items-center justify-center rounded-[8px] text-white [&_svg]:size-[18px]",
                 className
             )}
         >
@@ -100,12 +98,18 @@ export function Row({
     const interactive = Boolean(onClick) && !disabled;
     const content = (
         <>
-            {icon ? <span className="flex shrink-0 items-center">{icon}</span> : null}
+            {icon ? (
+                <span
+                    className={cn("flex shrink-0 items-center", disabled && "opacity-40")}
+                >
+                    {icon}
+                </span>
+            ) : null}
             <span
                 className={cn(
-                    "relative flex min-h-11 min-w-0 flex-1 items-center gap-3 py-[11px] pr-4",
-                    // Separator inset to the text, hidden on the last row.
-                    "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-0 after:h-[0.5px] after:content-['']",
+                    "relative flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-[13px] pr-4",
+                    // Separator inset on both sides, hidden on the last row.
+                    "after:bg-separator after:absolute after:right-4 after:bottom-0 after:left-0 after:h-[0.5px] after:content-['']",
                     "group-last/row:after:hidden",
                     centered && "justify-center pr-0"
                 )}

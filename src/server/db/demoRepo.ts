@@ -18,6 +18,7 @@ import type {
   TelegramSession,
   createRepo,
 } from './repo';
+import { createDemoPhone } from './demoPhone';
 import { foldSearchText, normalizePhone } from '../utils/phone';
 
 type Repo = ReturnType<typeof createRepo>;
@@ -410,6 +411,13 @@ export function createDemoAwareRepo(realRepo: Repo | null, cfg: DemoConfig): Rep
     state.readAtByThread.set(thread, Math.max(Date.now() + 10_000, latestTs + 1));
   };
 
+  const phone = createDemoPhone({
+    cfg,
+    real: realRepo,
+    contactName,
+    pushSubscriptions: () => state.pushSubscriptions,
+  });
+
   const repo: Repo = {
     async upsertGatewayDevice(gatewayDeviceId: string) {
       if (isDemoGateway(cfg, gatewayDeviceId)) return;
@@ -623,6 +631,8 @@ export function createDemoAwareRepo(realRepo: Repo | null, cfg: DemoConfig): Rep
     async listConversations(pairingId: string, limit: number): Promise<ConversationRow[]> {
       if (isDemoPairing(cfg, pairingId)) {
         const latest = new Map<string, MessageRow>();
+        const muted = new Set(await phone.listMutedThreads(pairingId));
+        const pinned = new Set(await phone.listPinnedThreads(pairingId));
         for (const msg of state.messages) {
           const thread = msg.threadId || threadIdFor(msg.peer);
           const cur = latest.get(thread);
@@ -640,6 +650,8 @@ export function createDemoAwareRepo(realRepo: Repo | null, cfg: DemoConfig): Rep
             lastBodyIsEncrypted: msg.bodyIsEncrypted,
             unreadCount: unreadCountForThread(msg.threadId || threadIdFor(msg.peer)),
             blocked: isDemoThreadBlocked(msg.threadId || threadIdFor(msg.peer)),
+            muted: muted.has(msg.threadId || threadIdFor(msg.peer)),
+            pinned: pinned.has(msg.threadId || threadIdFor(msg.peer)),
           }));
       }
       return useReal('listConversations', pairingId, limit);
@@ -1038,7 +1050,7 @@ export function createDemoAwareRepo(realRepo: Repo | null, cfg: DemoConfig): Rep
       if (msg) {
         msg.status = status;
         if (status === 'sent') msg.deliveredAt = Date.now();
-        return;
+        return true;
       }
       return useReal('updateOutboxStatus', id, status);
     },
@@ -1058,6 +1070,8 @@ export function createDemoAwareRepo(realRepo: Repo | null, cfg: DemoConfig): Rep
       if (isDemoGateway(cfg, gatewayDeviceId)) return 0;
       return useReal('getGatewayIdleMs', gatewayDeviceId);
     },
+
+    ...phone,
 
     normalizePhone,
   } satisfies Repo;

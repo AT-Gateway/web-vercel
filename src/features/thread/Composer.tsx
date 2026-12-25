@@ -8,7 +8,7 @@ import {
     useRef,
     useState,
 } from "react";
-import { ArrowUp, CardSim } from "lucide-react";
+import { ArrowUp, CardSim, Clock } from "lucide-react";
 import { smsInfo } from "@/lib/sms";
 import { isTouchDevice } from "@/lib/device";
 import { loadDrafts, loadSession, saveDrafts } from "@/lib/storage";
@@ -17,6 +17,7 @@ import { Menu } from "@/components/ios/Menu";
 import { IconButton, Button } from "@/components/ios/Button";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
+import { SendLaterSheet } from "@/features/thread/SendLaterSheet";
 
 // Drafts survive switching conversations and reloads, like Messages. Text only.
 const drafts = new Map<string, string>();
@@ -74,6 +75,7 @@ export function Composer({ autoFocus }: { autoFocus?: boolean }) {
         activeName,
         simSlot,
         setSimSlot,
+        phoneSims,
         sendMessage,
         unblockThread,
     } = useApp();
@@ -185,7 +187,18 @@ export function Composer({ autoFocus }: { autoFocus?: boolean }) {
         }
     }, [info.segments]);
 
+    // Holding Send offers a time instead, as in Messages.
+    const [laterOpen, setLaterOpen] = useState(false);
+    const hold = useRef<{ timer: number; fired: boolean } | null>(null);
+    const endHold = () => {
+        if (hold.current) window.clearTimeout(hold.current.timer);
+    };
+
     const send = () => {
+        if (hold.current?.fired) {
+            hold.current = null;
+            return;
+        }
         if (!canSend) return;
         const value = text;
         setText("");
@@ -252,23 +265,31 @@ export function Composer({ autoFocus }: { autoFocus?: boolean }) {
             </span>
             <div className="mx-auto flex max-w-[var(--thread-max)] items-end gap-2">
                 <Menu
-                    label="Send from"
+                    label="Send options"
                     side="top"
                     align="start"
                     keepFocus
                     sections={[
                         [
+                            ...([0, 1] as const).map((slot) => {
+                                const card = phoneSims.find((s) => s.slot === slot);
+                                const name = card?.carrier || card?.name;
+                                return {
+                                    label: `SIM ${slot + 1}${name ? ` · ${name}` : ""}`,
+                                    icon: <CardSim />,
+                                    checked: simSlot === slot,
+                                    // The phone listed its cards and this slot is empty.
+                                    disabled: phoneSims.length > 0 && !card,
+                                    onSelect: () => setSimSlot(slot),
+                                };
+                            }),
+                        ],
+                        [
                             {
-                                label: "SIM 1",
-                                icon: <CardSim />,
-                                checked: simSlot === 0,
-                                onSelect: () => setSimSlot(0),
-                            },
-                            {
-                                label: "SIM 2",
-                                icon: <CardSim />,
-                                checked: simSlot === 1,
-                                onSelect: () => setSimSlot(1),
+                                label: "Send Later…",
+                                icon: <Clock />,
+                                disabled: !canSend,
+                                onSelect: () => setLaterOpen(true),
                             },
                         ],
                     ]}
@@ -322,6 +343,20 @@ export function Composer({ autoFocus }: { autoFocus?: boolean }) {
                         disabled={!canSend}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={send}
+                        onPointerDown={() => {
+                            endHold();
+                            const h = { timer: 0, fired: false };
+                            h.timer = window.setTimeout(() => {
+                                h.fired = true;
+                                navigator.vibrate?.(10);
+                                setLaterOpen(true);
+                            }, 450);
+                            hold.current = h;
+                        }}
+                        onPointerUp={endHold}
+                        onPointerLeave={endHold}
+                        onPointerCancel={endHold}
+                        onContextMenu={(e) => e.preventDefault()}
                         className={cn(
                             "tap bg-tint absolute right-[5px] bottom-[5px] flex size-[30px] items-center justify-center rounded-full text-white",
                             // 44pt hit area around the 30pt visual.
@@ -336,6 +371,12 @@ export function Composer({ autoFocus }: { autoFocus?: boolean }) {
                     </button>
                 </div>
             </div>
+            <SendLaterSheet
+                open={laterOpen}
+                onOpenChange={setLaterOpen}
+                text={text}
+                onScheduled={() => setText("")}
+            />
         </div>
     );
 }

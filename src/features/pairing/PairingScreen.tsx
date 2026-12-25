@@ -149,7 +149,7 @@ export function PairingScreen() {
                     <AppIcon size={88} />
                     <h1 className="text-title-1 mt-6 font-bold">Connect Your Gateway</h1>
                     <p className="text-body text-label-2 mt-2">
-                        Enter the 6-digit invite code from the SMS Gateway app on your
+                        Enter the 6-digit invite code from the AT Gateway app on your
                         Android phone.
                     </p>
                 </div>
@@ -242,10 +242,10 @@ export function PairingScreen() {
 
                 <section
                     aria-label="How to get a code"
-                    className="bg-cell mt-9 overflow-hidden rounded-[22px]"
+                    className="bg-cell mt-9 overflow-hidden rounded-[26px]"
                 >
                     {[
-                        "Open SMS Gateway on your Android phone.",
+                        "Open AT Gateway on your Android phone.",
                         "Tap Invite to generate a 6-digit code.",
                         "Enter it here. Codes expire after 10 minutes.",
                     ].map((text, i) => (

@@ -1,6 +1,6 @@
-import { pushSubscribe, vapidPublicKey } from "@/lib/api";
+import { pushSubscribe, pushUnsubscribe, vapidPublicKey } from "@/lib/api";
 import { isIOS, isStandalone } from "@/lib/device";
-import { getOrCreateDeviceId } from "@/lib/storage";
+import { getOrCreateDeviceId, loadPushWanted, savePushWanted } from "@/lib/storage";
 import { SW_URL } from "@/lib/sw";
 
 export type PushSupport = { supported: true } | { supported: false; reason: string };
@@ -100,30 +100,39 @@ export async function enablePush(pairToken: string): Promise<void> {
     }
 
     await pushSubscribe(pairToken, getOrCreateDeviceId(), sub.toJSON());
+    savePushWanted(true);
 }
 
 /**
  * Re-sends this browser's existing push subscription to the server, e.g. on
  * launch or after the browser rotated it, so the server never holds a stale
- * one. Does nothing without permission or a subscription; never throws.
+ * one. Does nothing without permission; never throws.
  */
 export async function resyncPush(pairToken: string): Promise<void> {
     try {
         if (!pushSupport().supported || Notification.permission !== "granted") return;
         const reg = await navigator.serviceWorker.getRegistration();
         const sub = await reg?.pushManager.getSubscription();
-        if (sub) await pushSubscribe(pairToken, getOrCreateDeviceId(), sub.toJSON());
+        if (sub) {
+            savePushWanted(true);
+            await pushSubscribe(pairToken, getOrCreateDeviceId(), sub.toJSON());
+        } else if (loadPushWanted()) {
+            // The browser dropped the subscription (iOS does this now and then) although
+            // notifications were never turned off here: subscribe again quietly.
+            await enablePush(pairToken);
+        }
     } catch {
         // Push may be off on the server (400/503) or the network is down.
     }
 }
 
-/**
- * Unsubscribes this browser. The server drops the stale subscription the next
- * time a push to it returns 404/410.
- */
-export async function disablePush(): Promise<void> {
+/** Unsubscribes this browser and, given a token, tells the server to forget it. */
+export async function disablePush(pairToken?: string): Promise<void> {
     if (!pushSupport().supported) return;
+    // Best effort: otherwise the server drops it when a push returns 404/410.
+    if (pairToken)
+        await pushUnsubscribe(pairToken, getOrCreateDeviceId()).catch(() => {});
+    savePushWanted(false);
     // getRegistration, not .ready, which never settles without a worker.
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = await reg?.pushManager.getSubscription();

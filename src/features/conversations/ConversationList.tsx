@@ -7,7 +7,6 @@ import {
     ListFilter,
     MessageCircle,
     MessagesSquare,
-    Settings,
     Share,
     SquarePen,
     UserRound,
@@ -38,6 +37,7 @@ import {
     ConversationRow,
     ConversationRowSkeleton,
 } from "@/features/conversations/ConversationRow";
+import { PinnedGrid } from "@/features/conversations/PinnedGrid";
 import { SearchResults } from "@/features/conversations/SearchResults";
 
 type Filter = "all" | "known" | "unknown" | "unread" | "blocked";
@@ -67,11 +67,9 @@ function formatIdle(ms: number): string {
 }
 
 export const ConversationList = memo(function ConversationList({
-    onOpenSettings,
     onCompose,
     sidebar = false,
 }: {
-    onOpenSettings: () => void;
     onCompose: () => void;
     /** Rendered as the split-view sidebar (regular width). */
     sidebar?: boolean;
@@ -90,6 +88,8 @@ export const ConversationList = memo(function ConversationList({
         deleteThread,
         markUnread,
         markRead,
+        setMuted,
+        setPinned,
         unreadTotal,
         connection,
         gatewayIdleMs,
@@ -98,6 +98,7 @@ export const ConversationList = memo(function ConversationList({
     const toast = useToast();
     const isShort = useIsShort();
     const [query, setQuery] = useState("");
+    const [searchFocused, setSearchFocused] = useState(false);
     const [filter, setFilter] = useState<Filter>("all");
     const [scrolled, setScrolled] = useState(false);
     const [showTitle, setShowTitle] = useState(false);
@@ -122,7 +123,18 @@ export const ConversationList = memo(function ConversationList({
         }
     }, [conversations, filter]);
 
+    // Pinned chats sit in their own grid above the list, like in Messages.
+    const pinned = useMemo(
+        () => (filter === "all" ? visible.filter((c) => c.pinned) : []),
+        [visible, filter]
+    );
+    const rows = useMemo(
+        () => (pinned.length ? visible.filter((c) => !c.pinned) : visible),
+        [visible, pinned]
+    );
+
     const searching = query.trim().length > 0;
+    const searchOpen = searchFocused || query.length > 0;
 
     // Android Back leaves search mode (focused or not) — but only while the list
     // is visible: in compact layout it stays mounted under an open thread, where
@@ -142,6 +154,16 @@ export const ConversationList = memo(function ConversationList({
         (c: Conversation) =>
             c.unreadCount > 0 ? markRead(c.threadId) : markUnread(c.threadId),
         [markRead, markUnread]
+    );
+
+    const onPinToggle = useCallback(
+        (c: Conversation) => void setPinned(c.threadId, !c.pinned),
+        [setPinned]
+    );
+
+    const onMuteToggle = useCallback(
+        (c: Conversation) => void setMuted(c.threadId, !c.muted),
+        [setMuted]
     );
 
     const onBlockToggle = useCallback(
@@ -177,7 +199,7 @@ export const ConversationList = memo(function ConversationList({
         const ok = await confirm({
             title: "Leave the Demo?",
             message: "Go back to the pairing screen to connect your Android gateway.",
-            confirmLabel: "Connect Your Gateway",
+            confirmLabel: "Connect",
             destructive: false,
         });
         if (ok) signOut();
@@ -412,24 +434,36 @@ export const ConversationList = memo(function ConversationList({
             );
     } else {
         content = (
-            <ul aria-label="Conversations" className="split:space-y-0.5">
-                {visible.map((c) => (
-                    <li
-                        key={c.threadId}
-                        // Offscreen rows skip layout and paint.
-                        className="-mt-0.5 group/item [contain-intrinsic-size:auto_84px] [content-visibility:auto]"
-                    >
-                        <ConversationRow
-                            conversation={c}
-                            selected={c.threadId === activeThreadId}
-                            onOpen={onOpen}
-                            onToggleRead={onToggleRead}
-                            onBlockToggle={onBlockToggle}
-                            onDelete={onDelete}
-                        />
-                    </li>
-                ))}
-            </ul>
+            <>
+                {pinned.length ? (
+                    <PinnedGrid
+                        chats={pinned}
+                        activeThreadId={activeThreadId}
+                        onOpen={onOpen}
+                        onUnpin={onPinToggle}
+                    />
+                ) : null}
+                <ul aria-label="Conversations" className="split:space-y-0.5">
+                    {rows.map((c) => (
+                        <li
+                            key={c.threadId}
+                            // Offscreen rows skip layout and paint.
+                            className="group/item [contain-intrinsic-size:auto_84px] [content-visibility:auto]"
+                        >
+                            <ConversationRow
+                                conversation={c}
+                                selected={c.threadId === activeThreadId}
+                                onOpen={onOpen}
+                                onToggleRead={onToggleRead}
+                                onMuteToggle={onMuteToggle}
+                                onPinToggle={onPinToggle}
+                                onBlockToggle={onBlockToggle}
+                                onDelete={onDelete}
+                            />
+                        </li>
+                    ))}
+                </ul>
+            </>
         );
     }
 
@@ -446,13 +480,6 @@ export const ConversationList = memo(function ConversationList({
                 title={FILTER_TITLES[filter]}
                 showTitle={showTitle || isShort}
                 scrolled={scrolled}
-                leading={
-                    <IconButton
-                        label="Settings"
-                        icon={<Settings strokeWidth={2} />}
-                        onClick={onOpenSettings}
-                    />
-                }
                 trailing={
                     <GlassGroup>
                         {filterMenu}
@@ -467,9 +494,12 @@ export const ConversationList = memo(function ConversationList({
             />
 
             <div
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[calc(60px+var(--safe-top))] pb-[calc(24px+var(--safe-bottom))]"
+                data-tab-scroll
+                className={cn(
+                    "min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[calc(60px+var(--safe-top))] pb-[var(--tab-pad)]"
+                )}
                 onScroll={onScroll}
-                {...(searching ? dragDismiss : null)}
+                {...(searchOpen ? dragDismiss : null)}
             >
                 <LargeTitle
                     titleRef={titleRef}
@@ -483,6 +513,7 @@ export const ConversationList = memo(function ConversationList({
                     className="px-4 pt-1 pb-3"
                     value={query}
                     onChange={setQuery}
+                    onFocusChange={setSearchFocused}
                     placeholder="Search"
                 />
 
@@ -490,7 +521,7 @@ export const ConversationList = memo(function ConversationList({
                     <div
                         role="note"
                         className={cn(
-                            "relative mx-4 mb-3 flex items-start gap-3 rounded-[22px] p-4 pr-12",
+                            "relative mx-4 mb-3 flex items-start gap-3 rounded-[26px] p-4 pr-12",
                             sidebar ? "bg-cell" : "bg-bg-2"
                         )}
                     >
@@ -529,6 +560,7 @@ export const ConversationList = memo(function ConversationList({
 
                 {content}
             </div>
+
             {confirmNode}
         </div>
     );

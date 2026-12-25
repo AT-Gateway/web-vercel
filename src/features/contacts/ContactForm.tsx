@@ -31,7 +31,7 @@ export function ContactForm({
                 onSubmit();
             }}
         >
-            <div className="bg-cell overflow-hidden rounded-[22px]">
+            <div className="bg-cell overflow-hidden rounded-[26px]">
                 <label className="flex min-h-11 items-center pl-4">
                     <span className="sr-only">Name</span>
                     <input

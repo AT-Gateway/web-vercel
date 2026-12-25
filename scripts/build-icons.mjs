@@ -1,8 +1,8 @@
 /**
  * Generates every app icon asset from one geometry source.
  *
- * Mark: a large message bubble with a send/receive pair of arrows (⇄) cut
- * out of its top-left corner — an SMS gateway in one glyph.
+ * Mark: two phone-shaped links of one chain — the Android phone and the device
+ * in your hand.
  *
  * Follows the iOS 26/27 app icon rules:
  * - 1024×1024, square, full-bleed and opaque; the system applies the rounded mask.
@@ -10,8 +10,12 @@
  * - Separate background / foreground layers for Icon Composer (Liquid Glass).
  * - Default (light), Dark and Tinted (grayscale) appearances.
  *
+ * Also writes the iPhone app's icon set and, when that folder is here, the Android
+ * launcher and status bar icons.
+ *
  * Run: yarn icons
  */
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
@@ -25,49 +29,31 @@ const S = 1024;
 const R = Math.round(S * 0.2237);
 
 // ---- Geometry (1024 grid) ----
-// Bubble spans y 210–806; the tail tip stays inside the 80% maskable circle.
-const BUBBLE = `
-  <ellipse cx="512" cy="492" rx="360" ry="282"/>
-  <path d="M290 690C290 760 264 790 232 806C310 812 384 794 432 766Z"/>`;
-
-/*
- * Relay arrows (local grid), in the SF Symbols "arrow.left.arrow.right" style:
- * two short, offset shafts with open, round-capped chevron heads — send → and
- * receive ←.
- */
-const ARROWS = `
-  <g fill="none" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M80 40H200M170 10L202 40L170 70"/>
-    <path d="M160 112H40M70 82L38 112L70 142"/>
-  </g>`;
-// Tucked into the bubble's top-left corner.
-const ARROWS_TRANSFORM = "translate(250 326) scale(0.92)";
-
-/** Mask: bubble in white, relay arrows punched out. */
-const glyphMask = (id) => `
-  <mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${S}" height="${S}">
-    <rect width="${S}" height="${S}" fill="#000"/>
-    <g fill="#fff">${BUBBLE}</g>
-    <g fill="#000" stroke="#000" transform="${ARROWS_TRANSFORM}">${ARROWS}</g>
-  </mask>`;
+// Two equal rounded links, each the other turned by 180° around the centre. Every link
+// is left open where it passes under the other one, so the mark needs no masks and works
+// as an Android vector too. It fits the 80% maskable circle.
+const STROKE = 76;
+const LINKS = [
+    "M582 436V566a86 86 0 0 1-86 86H338a86 86 0 0 1-86-86V308a86 86 0 0 1 86-86H496a86 86 0 0 1 86 86",
+    "M442 588V458a86 86 0 0 1 86-86H686a86 86 0 0 1 86 86V716a86 86 0 0 1-86 86H528a86 86 0 0 1-86-86",
+];
+const mark = (color, attrs = "") =>
+    `<g fill="none" stroke="${color}" stroke-width="${STROKE}"${attrs}>${LINKS.map((d) => `<path d="${d}"/>`).join("")}</g>`;
 
 // ---- Appearances ----
 const APPEARANCES = {
     light: {
-        bg: ["#47A9FF", "#0A5FDB"],
+        bg: ["#19C3C9", "#0787A8"],
         glyph: ["#FFFFFF", "#FFFFFF"],
-        shadow: 0.16,
     },
     dark: {
-        bg: ["#2C2C2E", "#0E0E10"],
-        glyph: ["#62B4FF", "#0A6CF0"],
-        shadow: 0.4,
+        bg: ["#26272B", "#131417"],
+        glyph: ["#7FEDF0", "#19B5C9"],
     },
     // Tinted icons are grayscale; iOS colors them with the user's tint.
     tinted: {
         bg: ["#000000", "#000000"],
         glyph: ["#FFFFFF", "#C8C8C8"],
-        shadow: 0,
     },
 };
 
@@ -83,32 +69,14 @@ function background(a) {
 }
 
 function foreground(a) {
-    // The shadow is cast only outside the bubble, so the cut-out arrows show the
-    // clean background instead of a darkened shadow.
-    const shadow = a.shadow
-        ? `
+    return `
   <defs>
-    <filter id="blur" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="22"/>
-    </filter>
-    <mask id="outside" maskUnits="userSpaceOnUse" x="0" y="0" width="${S}" height="${S}">
-      <rect width="${S}" height="${S}" fill="#fff"/>
-      <g fill="#000">${BUBBLE}</g>
-    </mask>
-  </defs>
-  <g mask="url(#outside)">
-    <g fill="#000" fill-opacity="${a.shadow}" filter="url(#blur)" transform="translate(0 14)">${BUBBLE}</g>
-  </g>`
-        : "";
-    return `${shadow}
-  <defs>
-    ${glyphMask("glyph")}
-    <linearGradient id="fg" x1="0" y1="210" x2="0" y2="806" gradientUnits="userSpaceOnUse">
+    <linearGradient id="fg" x1="0" y1="184" x2="0" y2="840" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="${a.glyph[0]}"/>
       <stop offset="1" stop-color="${a.glyph[1]}"/>
     </linearGradient>
   </defs>
-  <rect width="${S}" height="${S}" fill="url(#fg)" mask="url(#glyph)"/>`;
+  ${mark("url(#fg)")}`;
 }
 
 const svg = (body, { rounded = false } = {}) => {
@@ -125,9 +93,7 @@ const full = (a, opts) => svg(background(a) + foreground(a), opts);
 
 /** Monochrome white glyph on transparent — Android notification badge. */
 const badge = () =>
-    svg(`
-  <defs>${glyphMask("glyph")}</defs>
-  <rect width="${S}" height="${S}" fill="#fff" mask="url(#glyph)" transform="translate(512 512) scale(1.3) translate(-512 -508)"/>`);
+    svg(mark("#fff", ' transform="translate(512 512) scale(1.4) translate(-512 -512)"'));
 
 function png(svgText, size) {
     return new Resvg(svgText, { fitTo: { mode: "width", value: size } }).render().asPng();
@@ -143,7 +109,7 @@ const { light, dark, tinted } = APPEARANCES;
 
 // Icon Composer / Xcode sources
 await out(path.join(SRC_DIR, "background.svg"), svg(background(light)));
-await out(path.join(SRC_DIR, "foreground.svg"), svg(foreground({ ...light, shadow: 0 })));
+await out(path.join(SRC_DIR, "foreground.svg"), svg(foreground(light)));
 await out(path.join(SRC_DIR, "AppIcon.svg"), full(light));
 await out(path.join(SRC_DIR, "AppIcon-1024.png"), png(full(light), 1024));
 await out(path.join(SRC_DIR, "AppIcon-1024-dark.png"), png(full(dark), 1024));
@@ -168,6 +134,70 @@ await out(
 );
 await out(path.join(PUBLIC_DIR, "icon-maskable-512.png"), png(full(light), 512));
 await out(path.join(PUBLIC_DIR, "badge-96.png"), png(badge(), 96));
+
+// iPhone app
+const IOS_ICONS = path.join(ROOT, "ios-app/ATGateway/Assets.xcassets/AppIcon.appiconset");
+await out(path.join(IOS_ICONS, "AppIcon-1024.png"), png(full(light), 1024));
+await out(path.join(IOS_ICONS, "AppIcon-1024-dark.png"), png(full(dark), 1024));
+await out(path.join(IOS_ICONS, "AppIcon-1024-tinted.png"), png(full(tinted), 1024));
+
+// Android gateway app: its own repository, so it may not be here.
+const ANDROID_RES = path.join(ROOT, "android-app/app/src/main/res");
+const vector = (size, scale, note = "") => `<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by scripts/build-icons.mjs in the web project.${note} -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="${size}dp" android:height="${size}dp"
+    android:viewportWidth="${size}" android:viewportHeight="${size}">
+    <group android:scaleX="${scale}" android:scaleY="${scale}"
+        android:translateX="${size / 2 - 512 * scale}" android:translateY="${size / 2 - 512 * scale}">
+${LINKS.map((d) => `        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="${STROKE}"\n            android:pathData="${d}" />`).join("\n")}
+    </group>
+</vector>
+`;
+if (existsSync(ANDROID_RES)) {
+    const { default: sharp } = await import("sharp"); // comes with Next.js; Resvg only writes PNG
+    // 72 of an adaptive icon's 108 units show; the rest is room for the launcher's effects.
+    await out(
+        path.join(ANDROID_RES, "drawable/ic_launcher_foreground.xml"),
+        vector(108, 72 / 1024)
+    );
+    await out(
+        path.join(ANDROID_RES, "drawable/ic_launcher_background.xml"),
+        `<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by scripts/build-icons.mjs in the web project. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="${light.bg[0]}" android:endColor="${light.bg[1]}" />
+</shape>
+`
+    );
+    await out(
+        path.join(ANDROID_RES, "drawable/ic_gateway.xml"),
+        vector(
+            24,
+            20 / 656,
+            " Still, for the status bar; Android's own upload icon keeps moving."
+        )
+    );
+    // Android 7 has no adaptive icons.
+    const round = svg(
+        `<defs><clipPath id="c"><circle cx="512" cy="512" r="512"/></clipPath></defs><g clip-path="url(#c)">${background(light)}${foreground(light)}</g>`
+    );
+    for (const [density, size] of [
+        ["mdpi", 48],
+        ["hdpi", 72],
+        ["xhdpi", 96],
+        ["xxhdpi", 144],
+        ["xxxhdpi", 192],
+    ]) {
+        const dir = path.join(ANDROID_RES, `mipmap-${density}`);
+        const webp = (text) => sharp(png(text, size)).webp({ lossless: true }).toBuffer();
+        await out(
+            path.join(dir, "ic_launcher.webp"),
+            await webp(full(light, { rounded: true }))
+        );
+        await out(path.join(dir, "ic_launcher_round.webp"), await webp(round));
+    }
+}
 
 // ---- iOS launch screens (apple-touch-startup-image) ----
 // iOS shows these while a Home Screen web app starts. One per portrait screen
@@ -196,8 +226,8 @@ const SPLASH_THEMES = {
     dark: { bg: "#000000", title: "#FFFFFF", subtitle: "rgba(235,235,245,0.6)" },
 };
 // Keep in sync with src/app/splash.ts and the .app-splash styles in globals.css.
-const SPLASH_TITLE = "SMS Gateway";
-const SPLASH_SUBTITLE = "Your texts, on every device";
+const SPLASH_TITLE = "AT Gateway";
+const SPLASH_SUBTITLE = "Your phone, on every device";
 const SPLASH_FONT =
     "SF Pro Display, SF Pro Text, Helvetica Neue, Helvetica, Arial, sans-serif";
 const iconPngB64 = Buffer.from(png(full(light), 512)).toString("base64");

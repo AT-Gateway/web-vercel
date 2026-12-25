@@ -3,11 +3,12 @@
 import React, { createContext, useContext, useEffect, useRef } from "react";
 import { ChevronLeft } from "lucide-react";
 import type { Contact } from "@/lib/api";
+import { IconButton } from "@/components/ios/Button";
 import { SheetHeader } from "@/components/ios/Sheet";
-import { cn } from "@/lib/utils";
 
 export type SettingsPage =
     | { name: "root" }
+    | { name: "notifications" }
     | { name: "telegram" }
     | { name: "contacts" }
     | { name: "contact-edit"; contact: Contact | null }
@@ -16,6 +17,7 @@ export type SettingsPage =
 
 export const PAGE_TITLES: Record<SettingsPage["name"], string> = {
     root: "Settings",
+    notifications: "Notifications",
     telegram: "Telegram",
     contacts: "Contacts",
     "contact-edit": "Contact",
@@ -26,14 +28,12 @@ export const PAGE_TITLES: Record<SettingsPage["name"], string> = {
 type Nav = {
     push: (p: SettingsPage) => void;
     pop: () => void;
-    close: () => void;
     previousTitle: string;
 };
 
 export const SettingsNavContext = createContext<Nav>({
     push: () => {},
     pop: () => {},
-    close: () => {},
     previousTitle: "Settings",
 });
 
@@ -66,7 +66,7 @@ export function PageTitle({ children }: { children: React.ReactNode }) {
     );
 }
 
-/** Pushed-page header: "‹ Settings" back button with the page title. */
+/** Pushed-page header: round back button with the page title. */
 export function PageHeader({
     title,
     trailing,
@@ -79,21 +79,11 @@ export function PageHeader({
         <SheetHeader
             title={<PageTitle>{title}</PageTitle>}
             leading={
-                <button
-                    type="button"
+                <IconButton
+                    label={`Back to ${previousTitle}`}
+                    icon={<ChevronLeft className="!size-6" strokeWidth={2.4} />}
                     onClick={pop}
-                    aria-label={`Back to ${previousTitle}`}
-                    className={cn(
-                        "tap glass text-body -ml-1 flex h-11 min-w-11 items-center justify-center gap-0.5 rounded-full transition-transform duration-200 active:scale-95",
-                        title.length <= 10 ? "pr-3.5 pl-2" : "px-0"
-                    )}
-                >
-                    <ChevronLeft className="size-[22px]" strokeWidth={2.4} />
-                    {/* Like UIKit, drop the back title when the page title needs the room. */}
-                    {title.length <= 10 ? (
-                        <span className="max-w-[110px] truncate">{previousTitle}</span>
-                    ) : null}
-                </button>
+                />
             }
             trailing={trailing}
         />

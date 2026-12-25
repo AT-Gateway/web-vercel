@@ -12,8 +12,8 @@ export type MenuItem = {
     label: string;
     icon?: React.ReactNode;
     /**
-     * iOS 27 hides menu icons by default and shows them only for key actions.
-     * Set this to surface `icon` for the item.
+     * iPadOS 27 and macOS 27 hide menu icons except for key actions; the split
+     * layout does the same. Set this to always show `icon`.
      */
     keyAction?: boolean;
     onSelect: () => void;
@@ -22,13 +22,12 @@ export type MenuItem = {
     disabled?: boolean;
 };
 
-/** Each inner array is a section, separated by a thick divider like UIMenu. */
+/** Each inner array is a section, separated by a hairline like UIMenu. */
 export type MenuSections = MenuItem[][];
 
 const ITEM_HEIGHT = 44;
-const SECTION_GAP = 8;
-/** Rendered height of a section divider: h-2 plus my-1. */
-const SECTION_DIVIDER_H = 16;
+/** Rendered height of a section divider: a hairline plus my-2. */
+const SECTION_DIVIDER_H = 17;
 const MENU_W = 250;
 
 function MenuList({
@@ -38,6 +37,7 @@ function MenuList({
     title,
     autoFocusFirst = true,
     keepFocus = false,
+    className,
 }: {
     sections: MenuSections;
     onClose: () => void;
@@ -48,6 +48,11 @@ function MenuList({
     autoFocusFirst?: boolean;
     /** Items never take focus on press, so the focused field keeps the keyboard. */
     keepFocus?: boolean;
+    /**
+     * Open/close animation. It must sit on the glass itself: an animated parent
+     * cuts the backdrop blur off from the page behind it.
+     */
+    className?: string;
 }) {
     const ref = useRef<HTMLDivElement>(null);
     const visible = sections.filter((s) => s.length > 0);
@@ -91,9 +96,10 @@ function MenuList({
             aria-label={label}
             onKeyDown={onKeyDown}
             className={cn(
-                "glass-strong w-[250px] overflow-x-hidden overflow-y-auto overscroll-contain rounded-[22px] py-1.5 shadow-[var(--menu-shadow)]",
+                "glass-strong w-[250px] overflow-x-hidden overflow-y-auto overscroll-contain rounded-[28px] py-2.5 shadow-[var(--glass-shadow),var(--menu-shadow)]",
                 // Safety net: never taller than the visible viewport.
-                "max-h-[calc(var(--vvh,100dvh)-var(--safe-top)-var(--safe-bottom)-24px)]"
+                "max-h-[calc(var(--vvh,100dvh)-var(--safe-top)-var(--safe-bottom)-24px)]",
+                className
             )}
         >
             {title ? (
@@ -104,11 +110,7 @@ function MenuList({
             {visible.map((section, si) => (
                 <div key={si} role="group">
                     {si > 0 ? (
-                        <div
-                            aria-hidden
-                            className="bg-fill-4 mx-0 my-1 h-2"
-                            style={{ height: SECTION_GAP }}
-                        />
+                        <div aria-hidden className="bg-separator mx-5 my-2 h-px" />
                     ) : null}
                     {section.map((item) => (
                         <button
@@ -128,7 +130,7 @@ function MenuList({
                                 window.setTimeout(item.onSelect, 0);
                             }}
                             className={cn(
-                                "tap text-body flex w-full items-center gap-3 px-4 text-left outline-none",
+                                "tap text-body flex w-full items-center gap-3 px-5 text-left outline-none",
                                 "focus-visible:bg-fill-3 active:bg-fill-3 disabled:text-label-3",
                                 item.destructive ? "text-red" : "text-label"
                             )}
@@ -141,10 +143,13 @@ function MenuList({
                                     ) : null}
                                 </span>
                             ) : null}
-                            {item.icon && item.keyAction ? (
+                            {item.icon ? (
                                 <span
                                     aria-hidden
-                                    className="flex w-5 shrink-0 justify-center [&_svg]:size-[19px]"
+                                    className={cn(
+                                        "flex w-5 shrink-0 justify-center [&_svg]:size-[19px]",
+                                        !item.keyAction && "split:hidden"
+                                    )}
                                 >
                                     {item.icon}
                                 </span>
@@ -238,7 +243,7 @@ export function Menu({
                                 e.preventDefault();
                             }
                         }}
-                        className="data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in z-[80] origin-(--radix-popover-content-transform-origin) outline-none"
+                        className="group/pop data-[state=closed]:animate-hold z-[80] outline-none"
                     >
                         <MenuList
                             sections={sections}
@@ -246,6 +251,7 @@ export function Menu({
                             onClose={() => setOpen(false)}
                             autoFocusFirst={autoFocusFirst}
                             keepFocus={keepFocus}
+                            className="group-data-[state=closed]/pop:animate-pop-out group-data-[state=open]/pop:animate-pop-in origin-(--radix-popover-content-transform-origin)"
                         />
                     </Popover.Content>
                 </Popover.Portal>
@@ -457,7 +463,7 @@ export function useContextMenu({
             visible.reduce((n, s) => n + s.length * ITEM_HEIGHT, 0) +
             Math.max(0, visible.length - 1) * SECTION_DIVIDER_H +
             (title ? 36 : 0) +
-            12;
+            20;
         const menuH = measuredH ?? estimatedH;
         const gap = 10;
         const top0 = vTop + 12 + safeTop;
@@ -554,21 +560,24 @@ export function useContextMenu({
                         ) : null}
                         <div
                             ref={measureMenu}
-                            className={cn(
-                                "fixed",
-                                closing ? "animate-pop-out" : "animate-pop-in"
-                            )}
-                            style={{
-                                top: menuTop,
-                                left: menuLeft,
-                                transformOrigin: `${placedAbove ? "bottom" : "top"} ${side}`,
-                            }}
+                            className="fixed"
+                            style={{ top: menuTop, left: menuLeft }}
                         >
                             <MenuList
                                 sections={sections}
                                 label={label}
                                 title={title}
                                 onClose={close}
+                                className={cn(
+                                    closing ? "animate-pop-out" : "animate-pop-in",
+                                    placedAbove
+                                        ? side === "right"
+                                            ? "origin-bottom-right"
+                                            : "origin-bottom-left"
+                                        : side === "right"
+                                          ? "origin-top-right"
+                                          : "origin-top-left"
+                                )}
                             />
                         </div>
                     </Dialog.Content>

@@ -3,12 +3,19 @@
 import React, { createContext, useContext, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Drawer } from "vaul";
+import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useIsCompact } from "@/hooks/useMediaQuery";
 import { useBackDismiss } from "@/hooks/useBackDismiss";
+import { IconButton } from "@/components/ios/Button";
 
-type SheetKind = "drawer" | "dialog";
+type SheetKind = "drawer" | "dialog" | "page";
 const SheetKindContext = createContext<SheetKind>("dialog");
+
+/** Lets screens made of SheetHeader and SheetBody live on a tab instead of in a sheet. */
+export function PageSurface({ children }: { children: React.ReactNode }) {
+    return <SheetKindContext.Provider value="page">{children}</SheetKindContext.Provider>;
+}
 
 type SheetProps = {
     open: boolean;
@@ -139,11 +146,23 @@ export function SheetTitle({
     className?: string;
 }) {
     const kind = useContext(SheetKindContext);
+    if (kind === "page") return <h1 className={className}>{children}</h1>;
     const Title = kind === "drawer" ? Drawer.Title : Dialog.Title;
     return <Title className={className}>{children}</Title>;
 }
 
-/** Sheet navigation bar: Cancel · Title · Done. */
+/** The round × that closes a sheet. */
+export function SheetClose({
+    onClick,
+    label = "Close",
+}: {
+    onClick: () => void;
+    label?: string;
+}) {
+    return <IconButton label={label} icon={<X strokeWidth={2.2} />} onClick={onClick} />;
+}
+
+/** Sheet navigation bar: leading control · title · trailing control. */
 export function SheetHeader({
     title,
     leading,
@@ -155,10 +174,12 @@ export function SheetHeader({
     trailing?: React.ReactNode;
     className?: string;
 }) {
+    const page = useContext(SheetKindContext) === "page";
     return (
         <div
             className={cn(
                 "relative z-30 flex min-h-[64px] shrink-0 items-center gap-2 px-4 pt-3 pb-2",
+                page && "min-h-[60px] pt-[calc(8px+var(--safe-top))]",
                 className
             )}
         >
@@ -180,11 +201,16 @@ export function SheetBody({
     children: React.ReactNode;
     className?: string;
 }) {
+    const page = useContext(SheetKindContext) === "page";
     return (
         <div
             {...rest}
+            {...(page ? { "data-tab-scroll": "" } : null)}
             className={cn(
-                "pb-safe-kb min-h-0 flex-1 overflow-y-auto overscroll-contain",
+                "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+                page
+                    ? "pb-[var(--tab-pad)] [&>*]:mx-auto [&>*]:max-w-[720px]"
+                    : "pb-safe-kb",
                 className
             )}
         >

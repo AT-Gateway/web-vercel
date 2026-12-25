@@ -25,6 +25,7 @@ import {
 import { useApp } from "@/features/app/AppProvider";
 import { buildThreadItems } from "@/features/thread/grouping";
 import { MessageBubble } from "@/features/thread/MessageBubble";
+import { ScheduledBubbles } from "@/features/thread/ScheduledBubbles";
 import { Composer } from "@/features/thread/Composer";
 
 const NEAR_BOTTOM_PX = 140;
@@ -140,6 +141,9 @@ export const ThreadView = memo(function ThreadView({
         setNewBelow(0);
         scrollToBottom(false);
     }, [activeThreadId, scrollToBottom]);
+    const onScheduledShown = useCallback(() => {
+        if (nearBottom.current) scrollToBottom(false);
+    }, [scrollToBottom]);
 
     const lastId = messages[messages.length - 1]?.id;
     const lastIsMine = messages[messages.length - 1]?.direction === "out";
@@ -355,6 +359,7 @@ export const ThreadView = memo(function ThreadView({
                             Text messages are sent from{" "}
                             {simSlot === 1 ? "SIM 2" : "SIM 1"} on your Android gateway.
                         </p>
+                        <ScheduledBubbles />
                     </div>
                 ) : (
                     // mt-auto anchors a short conversation just above the composer.
@@ -410,6 +415,7 @@ export const ThreadView = memo(function ThreadView({
                                 );
                             })}
                         </div>
+                        <ScheduledBubbles onShown={onScheduledShown} />
                     </div>
                 )}
             </div>

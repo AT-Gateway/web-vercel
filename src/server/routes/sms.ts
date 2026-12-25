@@ -7,15 +7,20 @@ import type { SseHub } from '../realtime/sseHub';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // Any UUID-shaped id; looked-up ids must parse as uuid or Postgres rejects the query.
 const UUID_SHAPE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** How far ahead a text can be planned. */
+const MAX_AHEAD_MS = 366 * 86_400_000;
 
 export async function registerSmsRoutes(app: FastifyInstance, repo: ReturnType<typeof createRepo>, hub: SseHub) {
   app.get('/api/sms/conversations', async (req) => {
     const p = req.pairAuth!;
     const limit = Math.min(Number((req.query as any)?.limit ?? 150), 500);
-    const conversations = await repo.listConversations(p.pairingId, limit);
-    // Server-clock time since the Android gateway last polled its outbox (null = never).
-    const gatewayIdleMs = await repo.getGatewayIdleMs(p.gatewayDeviceId).catch(() => null);
-    return { ok: true, conversations, gatewayIdleMs };
+    const [conversations, gatewayIdleMs, missedCalls] = await Promise.all([
+      repo.listConversations(p.pairingId, limit),
+      // Server-clock time since the Android gateway last polled its outbox (null = never).
+      repo.getGatewayIdleMs(p.gatewayDeviceId).catch(() => null),
+      repo.countMissedCalls(p.pairingId).catch(() => 0),
+    ]);
+    return { ok: true, conversations, gatewayIdleMs, missedCalls };
   });
 
   app.get('/api/sms/messages', async (req, reply) => {
@@ -100,6 +105,81 @@ export async function registerSmsRoutes(app: FastifyInstance, repo: ReturnType<t
     return { ok: true, ...result };
   });
 
+  app.post('/api/sms/threads/:threadId/mute', async (req, reply) => {
+    const p = req.pairAuth!;
+    const threadId = String((req.params as any)?.threadId ?? '').trim();
+    const muted = (req.body as any)?.muted;
+    if (!threadId || typeof muted !== 'boolean') {
+      return reply.code(400).send({ ok: false, error: 'Missing threadId or muted' });
+    }
+    await repo.setThreadMuted(p.pairingId, threadId, muted);
+    hub.emit(p.pairingId, 'chats', { action: muted ? 'muted' : 'unmuted', threadId });
+    return { ok: true, muted };
+  });
+
+  app.post('/api/sms/threads/:threadId/pin', async (req, reply) => {
+    const p = req.pairAuth!;
+    const threadId = String((req.params as any)?.threadId ?? '').trim();
+    const pinned = (req.body as any)?.pinned;
+    if (!threadId || typeof pinned !== 'boolean') {
+      return reply.code(400).send({ ok: false, error: 'Missing threadId or pinned' });
+    }
+    await repo.setThreadPinned(p.pairingId, threadId, pinned);
+    hub.emit(p.pairingId, 'chats', { action: pinned ? 'pinned' : 'unpinned', threadId });
+    return { ok: true, pinned };
+  });
+
+  // Texts to send later. The phone's poll releases them when they are due.
+  app.get('/api/sms/scheduled', async (req) => {
+    const p = req.pairAuth!;
+    const rows = await repo.listScheduled(p.pairingId);
+    const scheduled = await Promise.all(
+      rows.map(async (s) => ({
+        ...s,
+        peerName: s.peerName ?? (await repo.lookupContactName(p.gatewayDeviceId, s.peer).catch(() => null)),
+      }))
+    );
+    return { ok: true, scheduled };
+  });
+
+  app.post('/api/sms/scheduled', async (req, reply) => {
+    const p = req.pairAuth!;
+    const body = (req.body ?? {}) as any;
+    const to = String(body.to ?? '').trim();
+    const text = String(body.body ?? '').trim();
+    const sendAt = Number(body.sendAt);
+    if (!to || !text) return reply.code(400).send({ ok: false, error: 'Missing to or body' });
+    if (!Number.isFinite(sendAt) || sendAt < Date.now() - 60_000 || sendAt > Date.now() + MAX_AHEAD_MS) {
+      return reply.code(400).send({ ok: false, error: 'Choose a time in the next year.' });
+    }
+    if (await repo.isThreadBlocked(p.pairingId, to)) {
+      return reply.code(409).send({ ok: false, error: 'This chat is blocked. Unblock it before sending.' });
+    }
+    const id =
+      typeof body.clientId === 'string' && UUID_RE.test(body.clientId) ? body.clientId.toLowerCase() : randomUUID();
+    await repo.scheduleMessage({
+      id,
+      pairingId: p.pairingId,
+      gatewayDeviceId: p.gatewayDeviceId,
+      peer: to,
+      body: text,
+      simSlotIndex: body.simSlotIndex === 1 ? 1 : 0,
+      sendAt: Math.floor(sendAt),
+    });
+    hub.emit(p.pairingId, 'chats', { action: 'scheduled' });
+    return { ok: true, id };
+  });
+
+  app.post('/api/sms/scheduled/:id/cancel', async (req, reply) => {
+    const p = req.pairAuth!;
+    const id = String((req.params as any)?.id ?? '').trim();
+    if (!UUID_SHAPE_RE.test(id) || !(await repo.cancelScheduled(p.pairingId, id.toLowerCase()))) {
+      return reply.code(404).send({ ok: false, error: 'It was already sent or removed.' });
+    }
+    hub.emit(p.pairingId, 'chats', { action: 'unscheduled' });
+    return { ok: true };
+  });
+
   app.post('/api/sms/threads/:threadId/delete', async (req, reply) => {
     const p = req.pairAuth!;
     const threadId = String((req.params as any)?.threadId ?? '').trim();
@@ -110,6 +190,10 @@ export async function registerSmsRoutes(app: FastifyInstance, repo: ReturnType<t
     }
 
     const result = await repo.deleteThread(p.pairingId, threadId);
+    await repo.setThreadPinned(p.pairingId, threadId, false);
+    for (const s of await repo.listScheduled(p.pairingId)) {
+      if (s.threadId === threadId) await repo.cancelScheduled(p.pairingId, s.id);
+    }
     hub.emit(p.pairingId, 'chats', { action: 'deleted', threadId });
     return { ok: true, ...result };
   });

@@ -225,3 +225,14 @@ export function saveFlag(key: string, v: boolean) {
     if (v) write(FLAG_PREFIX + key, "1");
     else remove(FLAG_PREFIX + key);
 }
+
+const PUSH_WANTED_FLAG = "pushWanted";
+
+/** The user turned notifications on here, so a dropped subscription is restored. */
+export function loadPushWanted(): boolean {
+    return loadFlag(PUSH_WANTED_FLAG);
+}
+
+export function savePushWanted(v: boolean) {
+    saveFlag(PUSH_WANTED_FLAG, v);
+}

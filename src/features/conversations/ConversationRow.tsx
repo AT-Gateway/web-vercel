@@ -3,10 +3,14 @@
 import { memo } from "react";
 import {
     Ban,
+    Bell,
+    BellOff,
     ChevronRight,
     Hand,
     MessageCircle,
     MessageCircleOff,
+    Pin,
+    PinOff,
     Trash2,
 } from "lucide-react";
 import type { Conversation } from "@/lib/api";
@@ -28,6 +32,8 @@ export const ConversationRow = memo(function ConversationRow({
     selected,
     onOpen,
     onToggleRead,
+    onMuteToggle,
+    onPinToggle,
     onBlockToggle,
     onDelete,
 }: {
@@ -35,6 +41,8 @@ export const ConversationRow = memo(function ConversationRow({
     selected: boolean;
     onOpen: RowAction;
     onToggleRead: RowAction;
+    onMuteToggle: RowAction;
+    onPinToggle: RowAction;
     onBlockToggle: RowAction;
     onDelete: RowAction;
 }) {
@@ -53,7 +61,7 @@ export const ConversationRow = memo(function ConversationRow({
             </bdi>
         ),
         renderPreview: () => (
-            <div className="bg-cell flex h-full items-center gap-3 rounded-[22px] px-4 shadow-[var(--menu-shadow)]">
+            <div className="bg-cell flex h-full items-center gap-3 rounded-[26px] px-4 shadow-[var(--menu-shadow)]">
                 <Avatar name={c.peerName} size={44} />
                 <span className="flex min-w-0 flex-col">
                     <span className="text-headline truncate" dir="auto">
@@ -71,6 +79,16 @@ export const ConversationRow = memo(function ConversationRow({
                     label: unread ? "Mark as Read" : "Mark as Unread",
                     icon: unread ? <MessageCircle /> : <MessageCircleOff />,
                     onSelect: () => onToggleRead(c),
+                },
+                {
+                    label: c.pinned ? "Unpin" : "Pin",
+                    icon: c.pinned ? <PinOff /> : <Pin />,
+                    onSelect: () => onPinToggle(c),
+                },
+                {
+                    label: c.muted ? "Unmute" : "Mute",
+                    icon: c.muted ? <Bell /> : <BellOff />,
+                    onSelect: () => onMuteToggle(c),
                 },
                 {
                     label: c.blocked ? "Unblock Contact" : "Block Contact",
@@ -101,6 +119,12 @@ export const ConversationRow = memo(function ConversationRow({
                         tone: "blue",
                         onAction: () => onToggleRead(c),
                     },
+                    {
+                        label: c.pinned ? "Unpin" : "Pin",
+                        icon: c.pinned ? <PinOff /> : <Pin />,
+                        tone: "orange",
+                        onAction: () => onPinToggle(c),
+                    },
                 ]}
                 trailing={[
                     {
@@ -127,6 +151,7 @@ export const ConversationRow = memo(function ConversationRow({
                         name,
                         unread ? `${c.unreadCount} unread` : null,
                         c.blocked ? "blocked" : null,
+                        c.muted ? "muted" : null,
                         date,
                         preview,
                     ]
@@ -145,7 +170,7 @@ export const ConversationRow = memo(function ConversationRow({
                     {/* Unread indicator gutter */}
                     <span
                         aria-hidden
-                        className="split:w-5 flex w-6 shrink-0 justify-center me-0.5"
+                        className="split:w-5 me-0.5 flex w-6 shrink-0 justify-center"
                     >
                         {unread ? (
                             <span
@@ -157,11 +182,11 @@ export const ConversationRow = memo(function ConversationRow({
                         ) : null}
                     </span>
 
-                    <Avatar name={c.peerName} size={44} className="my-[10px]" />
+                    <Avatar name={c.peerName} size={50} className="my-[10px]" />
 
                     <span
                         className={cn(
-                            "ml-3 flex min-w-0 flex-1 flex-col py-[10px] pr-4 gap-0.5",
+                            "ml-3 flex min-w-0 flex-1 flex-col gap-0.5 py-[10px] pr-4",
                             // Hairline separator from the text edge to the trailing edge.
                             "border-separator border-b-[0.5px]",
                             "group-last/item:border-b-0",
@@ -170,7 +195,7 @@ export const ConversationRow = memo(function ConversationRow({
                     >
                         <span className="flex items-center gap-2">
                             <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                                <span className="text-base font-bold truncate" dir="auto">
+                                <span className="text-headline truncate" dir="auto">
                                     {name}
                                 </span>
                                 {c.blocked ? (
@@ -183,10 +208,20 @@ export const ConversationRow = memo(function ConversationRow({
                                         strokeWidth={2.4}
                                     />
                                 ) : null}
+                                {c.muted ? (
+                                    <BellOff
+                                        aria-hidden
+                                        className={cn(
+                                            "text-label-3 size-[14px] shrink-0",
+                                            selected && "split:text-white/80"
+                                        )}
+                                        strokeWidth={2.4}
+                                    />
+                                ) : null}
                             </span>
                             <span
                                 className={cn(
-                                    "text-xs text-label-2 flex shrink-0 items-center gap-0.5",
+                                    "text-label-2 text-subhead flex shrink-0 items-center gap-0.5",
                                     selected && "split:text-white/80"
                                 )}
                             >
@@ -201,7 +236,7 @@ export const ConversationRow = memo(function ConversationRow({
                         {/* Leading-aligned like the name; <bdi> keeps RTL text ordered. */}
                         <span
                             className={cn(
-                                "text-sm text-label-2 mt-0.5 line-clamp-2 min-h-[2lh]",
+                                "text-label-2 text-subhead mt-0.5 line-clamp-2 min-h-[2lh]",
                                 selected && "split:text-white/85"
                             )}
                         >
@@ -218,7 +253,7 @@ export const ConversationRow = memo(function ConversationRow({
 export function ConversationRowSkeleton() {
     return (
         <div aria-hidden className="split:pl-7 flex items-center pl-6">
-            <span className="bg-fill-3 my-[10px] size-11 shrink-0 animate-pulse rounded-full" />
+            <span className="bg-fill-3 my-[10px] size-[50px] shrink-0 animate-pulse rounded-full" />
             <span className="border-separator ml-3 flex flex-1 flex-col gap-2 border-b-[0.5px] py-4 pr-4">
                 <span className="flex justify-between">
                     <span className="bg-fill-3 h-3.5 w-32 animate-pulse rounded-full" />

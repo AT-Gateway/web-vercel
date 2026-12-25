@@ -22,6 +22,12 @@ function DeviceIcon({ type }: { type: string }) {
                 <Send fill="currentColor" />
             </IconTile>
         );
+    if (type === "ios")
+        return (
+            <IconTile className="bg-indigo">
+                <Smartphone />
+            </IconTile>
+        );
     if (type === "android")
         return (
             <IconTile className="bg-green">
@@ -124,7 +130,7 @@ export function DevicesPage() {
                         <h3 className="text-footnote text-label-2 mb-[7px] px-4 uppercase">
                             Signed in with this gateway
                         </h3>
-                        <ul className="bg-cell overflow-hidden rounded-[22px]">
+                        <ul className="bg-cell overflow-hidden rounded-[26px]">
                             {sorted.map((d) => {
                                 const mine = d.deviceId === thisDevice;
                                 return (

@@ -5,7 +5,7 @@ import { MessageSquarePlus, UserRoundSearch } from "lucide-react";
 import { type Contact, listContacts } from "@/lib/api";
 import { cleanPhone, looksLikePhone, normalizeDigits } from "@/lib/phone";
 import { cn } from "@/lib/utils";
-import { Sheet, SheetBody, SheetHeader } from "@/components/ios/Sheet";
+import { Sheet, SheetBody, SheetClose, SheetHeader } from "@/components/ios/Sheet";
 import { Button } from "@/components/ios/Button";
 import { Avatar } from "@/components/ios/Avatar";
 import { Spinner } from "@/components/ios/Spinner";
@@ -109,14 +109,7 @@ export function NewMessageSheet({
             <SheetHeader
                 title="New Message"
                 trailing={
-                    <Button
-                        variant="glass"
-                        tone="label"
-                        size="bar"
-                        onClick={() => onOpenChange(false)}
-                    >
-                        Cancel
-                    </Button>
+                    <SheetClose label="Cancel" onClick={() => onOpenChange(false)} />
                 }
             />
             <form

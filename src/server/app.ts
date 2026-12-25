@@ -18,6 +18,7 @@ import { registerSmsRoutes } from './routes/sms';
 import { registerContactsRoutes } from './routes/contacts';
 import { registerPushRoutes } from './routes/push';
 import { registerAndroidRoutes } from './routes/android';
+import { registerPhoneRoutes } from './routes/phone';
 import { registerTelegramRoutes } from './routes/telegram';
 
 export type ApiRuntime = {
@@ -83,6 +84,8 @@ export async function buildApiRuntime(): Promise<ApiRuntime> {
         pathname === '/api/vapidPublicKey' ||
         pathname === '/api/pair/complete' ||
         pathname === '/api/sms/stream' ||
+        // Called by the service worker, which has no pair token; the old endpoint proves it.
+        pathname === '/api/push/rotate' ||
         pathname.startsWith('/api/telegram/webhook/')
     ) {
       return;
@@ -127,6 +130,7 @@ export async function buildApiRuntime(): Promise<ApiRuntime> {
   await registerPushRoutes(app, cfg, repo);
 
   await registerAndroidRoutes(app, cfg, repo, hub);
+  await registerPhoneRoutes(app, cfg, repo, hub);
   await registerTelegramRoutes(app, cfg, repo, hub);
 
   await app.ready();
