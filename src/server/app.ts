@@ -32,7 +32,13 @@ export type ApiRuntime = {
 let cachedRuntime: Promise<ApiRuntime> | null = null;
 
 export function getApiRuntime() {
-  if (!cachedRuntime) cachedRuntime = buildApiRuntime();
+  if (!cachedRuntime) {
+    cachedRuntime = buildApiRuntime().catch((err) => {
+      // The next request tries again, instead of failing until this instance goes away.
+      cachedRuntime = null;
+      throw err;
+    });
+  }
   return cachedRuntime;
 }
 
