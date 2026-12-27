@@ -25,6 +25,7 @@ import {
     linkify,
     statusText,
 } from "@/features/thread/grouping";
+import { showNumber } from "@/lib/phoneNumber";
 
 /** iMessage-style tail. Drawn at the bubble's bottom corner in the bubble's color. */
 function Tail({ out }: { out: boolean }) {
@@ -319,7 +320,7 @@ export const MessageBubble = memo(function MessageBubble({
                         {...triggerProps}
                         tabIndex={0}
                         role="article"
-                        aria-label={`${out ? "You" : m.peerName || m.peer}, ${formatTime(m.ts)}${
+                        aria-label={`${out ? "You" : m.peerName || showNumber(m.peer)}, ${formatTime(m.ts)}${
                             out ? `, ${status}` : sim ? `, received on ${sim}` : ""
                         }: ${m.body}`}
                         title={formatDateTime(m.ts)}

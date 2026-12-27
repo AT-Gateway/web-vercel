@@ -20,6 +20,7 @@ import { Spinner } from "@/components/ios/Spinner";
 import { Switch } from "@/components/ios/Switch";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
+import { showNumber } from "@/lib/phoneNumber";
 
 type SheetProps = { open: boolean; onOpenChange: (o: boolean) => void };
 
@@ -229,7 +230,7 @@ export function ScheduledSheet({
                         {items.map((s) => (
                             <li key={s.id} className="bg-cell rounded-[24px] p-4">
                                 <p dir="auto" className="text-headline truncate">
-                                    {s.peerName || s.peer}
+                                    {s.peerName || showNumber(s.peer)}
                                 </p>
                                 <p className="text-footnote text-label-2">
                                     {formatDateTime(s.sendAt)} · SIM {s.simSlotIndex + 1}

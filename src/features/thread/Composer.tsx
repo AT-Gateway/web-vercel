@@ -19,6 +19,7 @@ import { IconButton, Button } from "@/components/ios/Button";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
 import { SendLaterSheet } from "@/features/thread/SendLaterSheet";
+import { showNumber } from "@/lib/phoneNumber";
 
 // Drafts survive switching conversations and reloads, like Messages. Text only.
 const drafts = new Map<string, string>();
@@ -225,7 +226,7 @@ export function Composer({ autoFocus }: { autoFocus?: boolean }) {
                 className="edge-bottom absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-1 px-4 pt-3 pb-[calc(12px+var(--safe-bottom-kb))]"
             >
                 <p className="text-footnote text-label-2 text-center">
-                    You blocked {activeName || activePeer}. Their messages aren&apos;t
+                    You blocked {activeName || showNumber(activePeer)}. Their messages aren&apos;t
                     being saved.
                 </p>
                 <Button
@@ -328,7 +329,7 @@ export function Composer({ autoFocus }: { autoFocus?: boolean }) {
                         rows={1}
                         value={text}
                         dir="auto"
-                        aria-label={`Message ${activeName || activePeer}`}
+                        aria-label={`Message ${activeName || showNumber(activePeer)}`}
                         placeholder={`Text Message · ${simLabel}`}
                         enterKeyHint={isTouchDevice() ? "enter" : "send"}
                         onChange={(e) => setText(e.target.value)}

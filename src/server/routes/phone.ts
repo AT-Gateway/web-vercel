@@ -8,6 +8,7 @@ import { checkControl, isControlKind, normalizeAutoReply, PRIVATE_KINDS } from '
 import { checkUssd } from '../../lib/ussd';
 import { simLabel } from '../../lib/sim';
 import { autoReplyToMissedCall } from '../services/autoSend';
+import { showNumber } from '../../lib/phoneNumber';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COMMANDS: CommandKind[] = ['refresh', 'ring', 'stop_ring', 'sync_contacts', 'ussd', 'decline_call'];
@@ -131,12 +132,12 @@ export async function registerPhoneRoutes(
           (err) => req.log.warn({ err }, 'Automatic reply failed')
         );
       }
-      const who = name ?? (peer || 'Hidden number');
+      const who = name ?? (showNumber(peer) || 'Hidden number');
       const phone = await repo.getPhoneStatus(gatewayDeviceId).catch(() => null);
       // With one SIM in the phone there is nothing to tell apart.
       const sims = phone?.status?.sims;
       const sim = Array.isArray(sims) && sims.length > 1 ? simLabel(body.simSlotIndex, sims) : null;
-      const detail = [name ? peer : '', sim].filter(Boolean).join(' · ');
+      const detail = [name ? showNumber(peer) : '', sim].filter(Boolean).join(' · ');
       await deliver({ repo, cfg, log: req.log }, pairing.id, `${ringing ? 'ring' : 'missed'}-${id}`, {
         note: {
             kind: 'call',

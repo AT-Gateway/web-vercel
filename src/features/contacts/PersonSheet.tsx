@@ -25,6 +25,7 @@ import { useApp } from "@/features/app/AppProvider";
 import { CALL_LABEL } from "@/features/calls/calls";
 import { ContactForm } from "@/features/contacts/ContactForm";
 import { samePerson, toggleFavorite, useFavorites } from "@/features/contacts/favorites";
+import { showNumber } from "@/lib/phoneNumber";
 
 /** Someone in Contacts or Calls; "new" opens an empty form. */
 export type Person = { name: string | null; numbers: string[] };
@@ -189,7 +190,7 @@ function Page({
     const token = session?.pairToken;
     const { numbers } = person;
     const number = numbers[0];
-    const title = name || number;
+    const title = name || showNumber(number);
     const favorite = favorites.some((f) => samePerson(f.number, number));
     const conversation = conversations.find((c) =>
         numbers.some((n) => threadIdForPeer(n) === c.threadId)
@@ -321,9 +322,9 @@ function Page({
                                 key={n}
                                 title={<span className="text-subhead">phone</span>}
                                 subtitle={
-                                    <span className="text-body text-tint">{n}</span>
+                                    <span className="text-body text-tint">{showNumber(n)}</span>
                                 }
-                                ariaLabel={`Call ${n}`}
+                                ariaLabel={`Call ${showNumber(n)}`}
                                 onClick={() => {
                                     onClose();
                                     onCall(n);

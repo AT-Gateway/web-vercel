@@ -8,6 +8,7 @@ import {
   telegramHelpText,
   telegramSend,
 } from '../services/telegram';
+import { showNumber } from '../../lib/phoneNumber';
 
 /**
  * The SIM used for sending. There is no automatic selection: chats that never
@@ -135,7 +136,7 @@ async function sendRecent(
   }
 
   const lines = convs.map((c, i) => {
-    const title = c.peerName ? `${c.peerName} (${c.peer})` : c.peer;
+    const title = c.peerName ? `${c.peerName} (${showNumber(c.peer)})` : showNumber(c.peer);
     const preview = c.lastBodyIsEncrypted ? '🔒 Encrypted' : c.lastPreview;
     return `${i + 1}) ${title}\n   Thread: ${c.threadId}\n   ${preview}`;
   });
@@ -276,7 +277,7 @@ export async function handleTelegramUpdate(
       await repo.setTelegramSession(session);
 
       const peerName = await repo.lookupContactName(meta.gatewayDeviceId, meta.peer);
-      const title = peerName ? `${peerName} (${meta.peer})` : meta.peer;
+      const title = peerName ? `${peerName} (${showNumber(meta.peer)})` : showNumber(meta.peer);
       const simLabel = fmtSim(session.defaultSimSlotIndex);
 
       await send(`↩️ Reply mode ready\n\nGateway: ${meta.gatewayDeviceId}\nSIM: ${simLabel}\nTo: ${title}\n\nNow just type your message.`);
@@ -445,7 +446,7 @@ export async function handleTelegramUpdate(
       session.lastPeer = resolved.peer;
       session.lastThreadId = cmd.threadId;
       await repo.setTelegramSession(session);
-      const title = resolved.peerName ? `${resolved.peerName} (${resolved.peer})` : resolved.peer;
+      const title = resolved.peerName ? `${resolved.peerName} (${showNumber(resolved.peer)})` : showNumber(resolved.peer);
       await send(`✅ Active chat set\n\nTo: ${title}\nNow just type your message.`);
       return;
     }
@@ -462,7 +463,7 @@ export async function handleTelegramUpdate(
           return;
         }
         if (matches.length > 1) {
-          const lines = matches.map((c) => `• ${c.displayName} — ${c.rawNumber ?? c.norm}`);
+          const lines = matches.map((c) => `• ${c.displayName} — ${showNumber(c.rawNumber ?? c.norm)}`);
           await send(['Multiple matches:', ...lines, '', 'Use a full number with /sms.'].join('\n'));
           return;
         }
@@ -517,7 +518,7 @@ export async function handleTelegramUpdate(
       // Replying implies the conversation has been read.
       await repo.markThreadRead(pairingId, tail || norm || toNumber);
 
-      const who = toName ? `${toName} (${toNumber})` : toNumber;
+      const who = toName ? `${toName} (${showNumber(toNumber)})` : showNumber(toNumber);
       await send(`✅ Queued SMS\n\nGateway: ${gatewayDeviceId}\nSIM: ${fmtSim(simSlotIndex)}\nTo: ${who}`);
       return;
     }

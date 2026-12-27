@@ -1,4 +1,5 @@
 import type { Call } from "@/lib/api";
+import { showNumber } from "@/lib/phoneNumber";
 
 /** A call still marked "ringing" after this was never closed off by the phone. */
 const RING_MAX_MS = 75_000;
@@ -8,7 +9,7 @@ export function isRinging(c: Call): boolean {
 }
 
 export function callerName(c: Call): string {
-    return c.peerName || c.peer || "Hidden Number";
+    return c.peerName || showNumber(c.peer) || "Hidden Number";
 }
 
 export const CALL_LABEL: Record<Call["state"], string> = {

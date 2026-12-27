@@ -21,6 +21,7 @@ import { Avatar } from "@/components/ios/Avatar";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { Spinner } from "@/components/ios/Spinner";
 import { useApp } from "@/features/app/AppProvider";
+import { showNumber } from "@/lib/phoneNumber";
 
 /**
  * Bolds every match of `query` (already folded with normalizeFa) in `text`.
@@ -229,7 +230,7 @@ export function SearchResults({
                                                 className="text-headline flex-1 truncate"
                                                 dir="auto"
                                             >
-                                                {m.peerName || m.peer}
+                                                {m.peerName || showNumber(m.peer)}
                                             </span>
                                             <span className="text-subhead text-label-2 shrink-0">
                                                 {formatListDate(m.ts)}
@@ -288,11 +289,11 @@ function ResultPerson({
             <Avatar name={name} size={40} className="my-2" />
             <span className="border-separator flex min-w-0 flex-1 flex-col border-b-[0.5px] py-2.5 pr-4">
                 <span className="text-body truncate" dir="auto">
-                    <Highlight text={name || number} query={query} />
+                    <Highlight text={name || showNumber(number)} query={query} />
                 </span>
                 {name ? (
                     <span className="text-subhead text-label-2 truncate">
-                        <Highlight text={number} query={query} />
+                        <Highlight text={showNumber(number)} query={query} />
                     </span>
                 ) : null}
             </span>

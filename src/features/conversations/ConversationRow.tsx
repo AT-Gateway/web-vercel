@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ios/Avatar";
 import { SwipeRow } from "@/components/ios/SwipeRow";
 import { useContextMenu } from "@/components/ios/Menu";
+import { showNumber } from "@/lib/phoneNumber";
 
 type RowAction = (c: Conversation) => void;
 
@@ -47,7 +48,7 @@ export const ConversationRow = memo(function ConversationRow({
     onDelete: RowAction;
 }) {
     const unread = c.unreadCount > 0 && !c.blocked;
-    const name = c.peerName || c.peer;
+    const name = c.peerName || showNumber(c.peer);
     const date = formatListDate(c.lastTs);
     const preview = c.lastBodyIsEncrypted
         ? "Encrypted message"

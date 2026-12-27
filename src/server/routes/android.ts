@@ -8,6 +8,7 @@ import { bodyWithCode, threadPath } from '../services/notify';
 import { releaseDueMessages } from '../services/autoSend';
 import { extractCode } from '../../lib/otp';
 import { simLabel } from '../../lib/sim';
+import { showNumber } from '../../lib/phoneNumber';
 
 /** A text the phone found in its inbox later than this isn't announced, only stored. */
 const BACKFILL_NOTIFY_MS = 6 * 60 * 60 * 1000;
@@ -140,8 +141,8 @@ export async function registerAndroidRoutes(
 
       // Muting is for chatter: a code from a muted sender still arrives.
       if (!muted || code) {
-        const sender = peerName || from;
-        const title = peerName ? `${peerName} (${from})` : from;
+        const sender = peerName || showNumber(from);
+        const title = peerName ? `${peerName} (${showNumber(from)})` : sender;
         const sim = simLabel(simSlotIndex, phone?.status?.sims);
         const telegramText = [
           code ? `🔐 Code: ${code}` : '📩 New SMS',
@@ -277,7 +278,7 @@ export async function registerAndroidRoutes(
       hub.emit(meta.pairingId, 'status', { id, status, peer: meta.peer, threadId });
 
       if (changed && status === 'failed') {
-        const name = (await repo.lookupContactName(meta.gatewayDeviceId, meta.peer).catch(() => null)) || meta.peer;
+        const name = (await repo.lookupContactName(meta.gatewayDeviceId, meta.peer).catch(() => null)) || showNumber(meta.peer);
         const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 160) : null;
         await deliver({ repo, cfg, log: req.log }, meta.pairingId, `failed-${id}`, {
           note: {

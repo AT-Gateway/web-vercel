@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ios/Spinner";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
 import { ContactForm } from "@/features/contacts/ContactForm";
+import { showNumber } from "@/lib/phoneNumber";
 
 function QuickAction({
     icon,
@@ -87,7 +88,7 @@ export function ContactInfoSheet({
         setEditing(true);
     };
 
-    const title = activeName || activePeer;
+    const title = activeName || showNumber(activePeer);
     const valid = name.trim().length > 0 && number.trim().length > 0;
     const dirty = editing && (name !== (activeName ?? "") || number !== activePeer);
     // Undefined for a conversation that has no message yet: nothing to mute.
@@ -196,7 +197,7 @@ export function ContactInfoSheet({
                             </h2>
                             {activeName ? (
                                 <p className="text-body text-label-2 mt-0.5">
-                                    {activePeer}
+                                    {showNumber(activePeer)}
                                 </p>
                             ) : null}
                             {activeBlocked ? (
@@ -237,11 +238,11 @@ export function ContactInfoSheet({
                                     }
                                     subtitle={
                                         <span className="text-body text-tint">
-                                            {activePeer}
+                                            {showNumber(activePeer)}
                                         </span>
                                     }
                                     onClick={copyNumber}
-                                    ariaLabel={`Copy ${activePeer}`}
+                                    ariaLabel={`Copy ${showNumber(activePeer)}`}
                                 />
                             </Section>
 

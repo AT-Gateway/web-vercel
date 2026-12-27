@@ -11,6 +11,7 @@ import { Sheet, SheetBody, SheetClose, SheetHeader } from "@/components/ios/Shee
 import { Spinner } from "@/components/ios/Spinner";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
+import { showNumber } from "@/lib/phoneNumber";
 
 const KEYS: Array<[string, string]> = [
     ["1", ""],
@@ -101,7 +102,7 @@ export function KeypadSheet({
             />
             <SheetBody className="flex flex-col items-center px-6 pb-8">
                 <input
-                    value={value}
+                    value={showNumber(value)}
                     onChange={(e) => {
                         setAnswer(null);
                         setValue(e.target.value.replace(/[^\d+*#۰-۹٠-٩]/g, ""));

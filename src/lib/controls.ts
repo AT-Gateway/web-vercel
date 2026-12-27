@@ -66,7 +66,10 @@ export type ControlCommand =
               | "lock"
               | "wake"
               | "vibrate"
-              | "end_call";
+              | "end_call"
+              | "gateway_health"
+              | "gateway_restart"
+              | "catch_up";
       };
 
 export type PhoneNotification = {
@@ -124,6 +127,10 @@ const PLAIN = [
     "wake",
     "vibrate",
     "end_call",
+    // The gateway app itself, not the phone.
+    "gateway_health",
+    "gateway_restart",
+    "catch_up",
 ];
 
 const CONTROL_KINDS = new Set([

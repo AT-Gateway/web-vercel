@@ -12,6 +12,7 @@ import { Spinner } from "@/components/ios/Spinner";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { useDismissKeyboardOnDrag } from "@/hooks/useDismissKeyboardOnDrag";
 import { useApp } from "@/features/app/AppProvider";
+import { showNumber } from "@/lib/phoneNumber";
 
 function groupByLetter(contacts: Contact[]): Array<[string, Contact[]]> {
     const map = new Map<string, Contact[]>();
@@ -222,7 +223,7 @@ export function NewMessageSheet({
                                                             {c.displayName}
                                                         </span>
                                                         <span className="text-footnote text-label-2 truncate">
-                                                            {c.rawNumber || c.norm}
+                                                            {showNumber(c.rawNumber || c.norm)}
                                                         </span>
                                                     </span>
                                                     {isTop ? (

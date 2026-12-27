@@ -13,6 +13,7 @@ import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { useConfirm } from "@/components/ios/ConfirmDialog";
 import { useApp } from "@/features/app/AppProvider";
 import { PageHeader } from "@/features/settings/SettingsNav";
+import { showNumber } from "@/lib/phoneNumber";
 
 export function BlockedPage() {
     const { blockedChats, refreshBlocked, unblockThread, deleteThread, pendingBlock } =
@@ -54,7 +55,7 @@ export function BlockedPage() {
                                     pending={pendingBlock.has(b.threadId)}
                                     onUnblock={() => unblockThread(b.threadId)}
                                     onDelete={() =>
-                                        askDelete(b.threadId, b.peerName || b.peer)
+                                        askDelete(b.threadId, b.peerName || showNumber(b.peer))
                                     }
                                 />
                             ))}
@@ -83,7 +84,7 @@ function BlockedRow({
     onUnblock: () => void;
     onDelete: () => void;
 }) {
-    const label = b.peerName || b.peer;
+    const label = b.peerName || showNumber(b.peer);
     const blockedWhen = `Blocked ${formatRelative(b.blockedAt).toLowerCase()}`;
 
     // Tap, long-press or right-click: the same actions as the swipe, reachable
@@ -146,7 +147,7 @@ function BlockedRow({
                                 {label}
                             </span>
                             <span className="text-footnote text-label-2 truncate">
-                                {b.peerName ? `${b.peer} · ` : ""}
+                                {b.peerName ? `${showNumber(b.peer)} · ` : ""}
                                 {blockedWhen}
                             </span>
                         </span>

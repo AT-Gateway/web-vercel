@@ -27,6 +27,7 @@ import { buildThreadItems } from "@/features/thread/grouping";
 import { MessageBubble } from "@/features/thread/MessageBubble";
 import { ScheduledBubbles } from "@/features/thread/ScheduledBubbles";
 import { Composer } from "@/features/thread/Composer";
+import { showNumber } from "@/lib/phoneNumber";
 
 const NEAR_BOTTOM_PX = 140;
 /** Queued rows read "Waiting for Phone…" once the gateway has been idle this long. */
@@ -72,7 +73,7 @@ export const ThreadView = memo(function ThreadView({
         [activeThreadId, messagesByThread]
     );
     const items = useMemo(() => buildThreadItems(messages), [messages]);
-    const title = activeName || activePeer;
+    const title = activeName || showNumber(activePeer);
     // Spinner only before the first load; background polls refresh silently.
     const loading =
         loadingThreadId === activeThreadId &&
@@ -354,7 +355,7 @@ export const ThreadView = memo(function ThreadView({
                             {title}
                         </h2>
                         {activeName ? (
-                            <p className="text-subhead text-label-2">{activePeer}</p>
+                            <p className="text-subhead text-label-2">{showNumber(activePeer)}</p>
                         ) : null}
                         <p className="text-footnote text-label-2 mt-3">
                             Text messages are sent from{" "}

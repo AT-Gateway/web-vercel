@@ -6,6 +6,7 @@ import type { Conversation } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ios/Avatar";
 import { useContextMenu } from "@/components/ios/Menu";
+import { showNumber } from "@/lib/phoneNumber";
 
 type Props = {
     chats: Conversation[];
@@ -36,7 +37,7 @@ function PinnedChat({
     onOpen,
     onUnpin,
 }: Omit<Props, "chats"> & { chat: Conversation }) {
-    const name = c.peerName || c.peer;
+    const name = c.peerName || showNumber(c.peer);
     const unread = c.unreadCount > 0;
     const menu = useContextMenu({
         label: `Actions for ${name}`,

@@ -40,6 +40,7 @@ import {
 } from "@/features/conversations/ConversationRow";
 import { PinnedGrid } from "@/features/conversations/PinnedGrid";
 import { SearchResults } from "@/features/conversations/SearchResults";
+import { showNumber } from "@/lib/phoneNumber";
 
 type Filter = "all" | "known" | "unknown" | "unread" | "blocked";
 
@@ -174,7 +175,7 @@ export const ConversationList = memo(function ConversationList({
                 return;
             }
             const ok = await confirm({
-                title: `Block ${c.peerName || c.peer}?`,
+                title: `Block ${c.peerName || showNumber(c.peer)}?`,
                 message: "New messages from this number won't be saved or forwarded.",
                 confirmLabel: "Block Contact",
             });
@@ -186,7 +187,7 @@ export const ConversationList = memo(function ConversationList({
     const onDelete = useCallback(
         async (c: Conversation) => {
             const ok = await confirm({
-                title: `Delete conversation with ${c.peerName || c.peer}?`,
+                title: `Delete conversation with ${c.peerName || showNumber(c.peer)}?`,
                 message:
                     "All messages in this conversation will be permanently deleted from the gateway.",
                 confirmLabel: "Delete",

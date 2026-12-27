@@ -20,6 +20,7 @@ import { registerPushRoutes } from './routes/push';
 import { registerAndroidRoutes } from './routes/android';
 import { registerPhoneRoutes } from './routes/phone';
 import { registerTelegramRoutes } from './routes/telegram';
+import { registerManageRoutes } from './routes/manage';
 
 export type ApiRuntime = {
   app: FastifyInstance;
@@ -139,6 +140,7 @@ export async function buildApiRuntime(): Promise<ApiRuntime> {
   await registerAndroidRoutes(app, cfg, repo, hub);
   await registerPhoneRoutes(app, cfg, repo, hub);
   await registerTelegramRoutes(app, cfg, repo, hub);
+  await registerManageRoutes(app, cfg, repo, pool as any, hub);
 
   await app.ready();
 
