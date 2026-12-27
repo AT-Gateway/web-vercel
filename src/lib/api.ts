@@ -1,4 +1,5 @@
 import type { AutoReply, ControlCommand, ControlValues, NetworkMode } from "@/lib/controls";
+import type { NotifyPlan } from "@/lib/notifyPlan";
 import type { PushPrefs } from "@/lib/pushPrefs";
 
 export type ApiOk<T> = T & { ok: true };
@@ -619,6 +620,27 @@ export async function pushSettings(
 ): Promise<PushSettingsRes> {
     return apiFetch(`/api/push/settings?deviceId=${encodeURIComponent(deviceId)}`, {
         pairToken,
+    });
+}
+
+export type NotifySettingsRes = ApiOk<{
+    plan: NotifyPlan;
+    /** How many browsers and Telegram chats there are. */
+    ready: { web: number; telegram: number };
+}>;
+
+export async function notifySettings(pairToken: string): Promise<NotifySettingsRes> {
+    return apiFetch("/api/notify/settings", { method: "GET", pairToken });
+}
+
+export async function saveNotifyPlan(
+    pairToken: string,
+    plan: NotifyPlan
+): Promise<ApiOk<{ plan: NotifyPlan }>> {
+    return apiFetch("/api/notify/settings", {
+        method: "POST",
+        pairToken,
+        body: JSON.stringify({ plan }),
     });
 }
 

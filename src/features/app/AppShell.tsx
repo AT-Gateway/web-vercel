@@ -8,6 +8,7 @@ import React, {
     useRef,
     useState,
 } from "react";
+import { reloadFresh } from "@/lib/sw";
 import { MessagesSquare, SquarePen, WifiOff } from "lucide-react";
 import { useIsCompact } from "@/hooks/useMediaQuery";
 import { useVisualViewport } from "@/hooks/useVisualViewport";
@@ -675,14 +676,14 @@ export function AppShell() {
                         title: "Update Available",
                         body: "Tap to reload",
                         duration: 8000,
-                        onPress: () => location.reload(),
+                        onPress: () => void reloadFresh(),
                     });
                 })
                 .catch(() => {});
         };
         const onVisibility = () => {
             if (document.visibilityState === "visible") check();
-            else if (found && !busyRef.current) location.reload();
+            else if (found && !busyRef.current) void reloadFresh();
         };
         const first = window.setTimeout(check, 30_000);
         document.addEventListener("visibilitychange", onVisibility);

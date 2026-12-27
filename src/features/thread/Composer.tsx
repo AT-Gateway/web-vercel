@@ -11,6 +11,7 @@ import {
 import { ArrowUp, CardSim, Clock } from "lucide-react";
 import { smsInfo } from "@/lib/sms";
 import { isTouchDevice } from "@/lib/device";
+import { phoneInfo } from "@/lib/api";
 import { loadDrafts, loadSession, saveDrafts } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { Menu } from "@/components/ios/Menu";
@@ -102,6 +103,17 @@ export function Composer({ autoFocus }: { autoFocus?: boolean }) {
         else drafts.delete(activeThreadId);
         scheduleDraftSave();
     }, [text, activeThreadId]);
+
+    // Something is about to be sent: the phone checks in every second for the next
+    // moments, so it goes out at once instead of at the next regular check.
+    const announcedAt = useRef(0);
+    const token = session?.pairToken;
+    useEffect(() => {
+        if (!token || !text.trim() || document.activeElement !== ref.current) return;
+        if (Date.now() - announcedAt.current < 12_000) return;
+        announcedAt.current = Date.now();
+        phoneInfo(token, { live: true }).catch(() => {});
+    }, [text, token]);
 
     // Save pending drafts before the page goes away (iOS may evict a hidden PWA).
     useEffect(() => {

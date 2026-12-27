@@ -63,7 +63,7 @@ export function wants(prefs: PushPrefs, note: Note, now = Date.now()): boolean {
  * worker improve it. Others get the same JSON as plain push data. Workers from before
  * this format read the top-level fields.
  */
-export function buildPayload(note: Note, prefs: PushPrefs, origin: string, unread: number | null) {
+export function buildPayload(note: Note, prefs: PushPrefs, origin: string, unread: number | null, receipt?: string) {
   const hide = !prefs.preview && note.kind !== 'test';
   const title = (hide && note.privateTitle) || note.title;
   const full = (hide && note.privateBody) || note.body;
@@ -91,6 +91,8 @@ export function buildPayload(note: Note, prefs: PushPrefs, origin: string, unrea
         code,
         hidden: hide,
         unread,
+        // The worker says that it showed this; until then the next way is kept ready.
+        ...(receipt ? { receipt } : {}),
       },
     },
     // Workers from before this format.
@@ -121,7 +123,7 @@ export async function notifyPairing(
   deps: { repo: Repo; cfg: AppConfig; log?: { warn: (o: any, m?: string) => void } },
   pairingId: string,
   note: Note,
-  opts: { host?: string | null; onlyDeviceId?: string } = {}
+  opts: { host?: string | null; onlyDeviceId?: string; receipt?: string } = {}
 ): Promise<NotifyResult[]> {
   const { repo, cfg, log } = deps;
   if (!cfg.vapid.enabled) return [];
@@ -141,7 +143,7 @@ export async function notifyPairing(
     const fallbackOrigin = /^https?:\/\//i.test(fallback) ? fallback : `https://${fallback}`;
 
     const send = async ({ target, prefs }: { target: PushTarget; prefs: PushPrefs }): Promise<NotifyResult> => {
-      const payload = buildPayload(note, prefs, target.origin ?? fallbackOrigin, unread);
+      const payload = buildPayload(note, prefs, target.origin ?? fallbackOrigin, unread, opts.receipt);
       const options = { urgency: 'high' as const, TTL: note.ttl, timeout: 8_000 };
       let status: number | undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -171,6 +173,15 @@ export async function notifyPairing(
     log?.warn({ err }, 'Failed to send notifications');
     return [];
   }
+}
+
+/**
+ * How a code is written so iPhones suggest it above the keyboard. iOS looks for one in the text of any
+ * app's notification, and finds it next to English words; the text itself is often Persian, sometimes
+ * with Persian digits.
+ */
+export function bodyWithCode(code: string | null, body: string): string {
+  return code ? `Verification code: ${code}\n${body}` : body;
 }
 
 export function threadPath(threadId: string, peer: string): string {

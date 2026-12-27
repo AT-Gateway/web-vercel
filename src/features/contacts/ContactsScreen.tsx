@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, SearchX, UsersRound, WifiOff } from "lucide-react";
 import { type Contact, listContacts } from "@/lib/api";
 import { normalizeDigits } from "@/lib/phone";
+import { loadCachedList, saveCachedList } from "@/lib/storage";
 import { Button, IconButton } from "@/components/ios/Button";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { Screen } from "@/components/ios/Screen";
@@ -80,16 +81,32 @@ export function ContactsScreen({
     const rootRef = useRef<HTMLDivElement>(null);
     const letters = useMemo(() => byLetter(contacts ?? [], query), [contacts, query]);
 
+    const pairingId = session?.pairingId ?? "";
+    const shown = useRef("");
+    // What was here last time, until the answer comes.
+    useEffect(() => {
+        const last = loadCachedList<Contact>(pairingId, "contacts");
+        if (!last) return;
+        setContacts((prev) => prev ?? last);
+    }, [pairingId]);
+
     const load = useCallback(async () => {
         if (!token) return;
         try {
             const r = await listContacts(token, undefined, LIMIT);
-            setContacts(r.contacts ?? []);
+            const list = r.contacts ?? [];
+            // The same names again shouldn't be sorted and drawn again.
+            const text = JSON.stringify(list);
+            if (text !== shown.current) {
+                shown.current = text;
+                setContacts(list);
+                saveCachedList(pairingId, "contacts", list);
+            }
             setError(false);
         } catch {
             setError(true);
         }
-    }, [token]);
+    }, [token, pairingId]);
 
     useEffect(() => {
         if (active) void load();

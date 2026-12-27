@@ -3,8 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import type { AppConfig } from '../config';
 import type { createRepo } from '../db/repo';
 import type { SseHub } from '../realtime/sseHub';
-import { telegramAlert } from '../services/alerts';
-import { notifyPairing, threadPath } from '../services/notify';
+import { deliver, deliverDue, reportFromApp } from '../services/deliver';
+import { bodyWithCode, threadPath } from '../services/notify';
 import { releaseDueMessages } from '../services/autoSend';
 import { extractCode } from '../../lib/otp';
 import { simLabel } from '../../lib/sim';
@@ -25,6 +25,11 @@ function formatAway(ms: number): string {
   const hours = Math.round(mins / 60);
   if (hours < 48) return hours === 1 ? '1 hour' : `${hours} hours`;
   return `${Math.round(hours / 24)} days`;
+}
+
+/** Names of notifications: a text's id, or "ring-"/"missed-" and a call's. */
+function cleanKeys(input: unknown): string[] {
+  return (Array.isArray(input) ? input : []).filter((k): k is string => typeof k === 'string' && /^[\w-]{8,80}$/.test(k)).slice(0, 50);
 }
 
 export async function registerAndroidRoutes(
@@ -148,15 +153,11 @@ export async function registerAndroidRoutes(
           bodyIsEncrypted ? '🔒 Encrypted message' : bodyText,
         ].join('\n');
 
-        await Promise.all([
-          notifyPairing(
-            { repo, cfg, log: req.log },
-            pairingId,
-            {
+        await deliver({ repo, cfg, log: req.log }, pairingId, id, {
+          note: {
               kind: 'message',
-              // Codes go first so they can be read on the lock screen.
-              title: code ? `${code} · ${sender}` : sender,
-              body: bodyIsEncrypted ? 'New message' : bodyText,
+              title: sender,
+              body: bodyIsEncrypted ? 'New message' : bodyWithCode(code, bodyText),
               privateTitle: sender,
               privateBody: code ? 'Verification code' : 'New message',
               tag: `thread-${threadId}`,
@@ -170,10 +171,9 @@ export async function registerAndroidRoutes(
               // Stale codes aren't worth delivering hours later.
               ttl: code ? 600 : 86_400,
               known: Boolean(peerName),
-            },
-            { host: req.headers.host }
-          ),
-          telegramAlert({ repo, cfg, log: req.log }, pairingId, telegramText, {
+          },
+          host: req.headers.host ?? null,
+          telegram: { text: telegramText, options: {
             replyMarkup: {
               inline_keyboard: [
                 // Telegram's copy-text button copies the code with one tap.
@@ -188,8 +188,8 @@ export async function registerAndroidRoutes(
                 ],
               ],
             },
-          }),
-        ]);
+          } },
+        });
       }
     }
 
@@ -213,10 +213,8 @@ export async function registerAndroidRoutes(
     if (previousIdleMs !== null && previousIdleMs > BACK_ONLINE_MS) {
       const pairing = await repo.getLatestPairingForGateway(gatewayDeviceId);
       if (pairing) {
-        await notifyPairing(
-          { repo, cfg, log: req.log },
-          pairing.id,
-          {
+        await deliver({ repo, cfg, log: req.log }, pairing.id, `online-${Date.now()}`, {
+          note: {
             kind: 'phone',
             title: 'Phone is back online',
             body: `It was unreachable for ${formatAway(previousIdleMs)}. Waiting texts are being sent now.`,
@@ -225,17 +223,38 @@ export async function registerAndroidRoutes(
             ts: Date.now(),
             ttl: 3_600,
           },
-          { host: req.headers.host }
-        );
+          telegram: null,
+          host: req.headers.host ?? null,
+        });
       }
     }
+
+    const { plan, waiting } = await deliverDue({ repo, cfg, log: req.log }, gatewayDeviceId).catch((err) => {
+      req.log.warn({ err }, 'Waiting notifications failed');
+      return { plan: null, waiting: false };
+    });
 
     return {
       ok: true,
       outbox,
+      // What the phone has to know: whether the app may show anything, and whether to say how that went.
+      ...(plan ? { notify: { app: plan.on.app, report: plan.way === 'first', wait: plan.wait } } : {}),
       commands: commands.map((c) => ({ id: c.id, kind: c.kind, args: c.args })),
-      pollMs: live ? LIVE_POLL_MS : active || outbox.length > 0 || commands.length > 0 ? ACTIVE_POLL_MS : IDLE_POLL_MS,
+      pollMs: live ? LIVE_POLL_MS : active || waiting || outbox.length > 0 || commands.length > 0 ? ACTIVE_POLL_MS : IDLE_POLL_MS,
     };
+  });
+
+  // The iPhone app told the phone that it showed something, or didn't answer in time.
+  app.post('/api/android/notified', async (req, reply) => {
+    const body = (req.body ?? {}) as any;
+    const gatewayDeviceId = String(body.gatewayDeviceId ?? '').trim();
+    const keys = cleanKeys(body.keys);
+    if (!gatewayDeviceId || !keys.length) return reply.code(400).send({ ok: false, error: 'Missing gatewayDeviceId or keys' });
+    const pairing = await repo.getLatestPairingForGateway(gatewayDeviceId);
+    if (pairing) {
+      for (const key of keys) await reportFromApp({ repo, cfg, log: req.log }, pairing.id, key, body.shown === true);
+    }
+    return { ok: true };
   });
 
   app.post('/api/android/outbox/status', async (req, reply) => {
@@ -260,11 +279,8 @@ export async function registerAndroidRoutes(
       if (changed && status === 'failed') {
         const name = (await repo.lookupContactName(meta.gatewayDeviceId, meta.peer).catch(() => null)) || meta.peer;
         const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 160) : null;
-        await Promise.all([
-          notifyPairing(
-            { repo, cfg, log: req.log },
-            meta.pairingId,
-            {
+        await deliver({ repo, cfg, log: req.log }, meta.pairingId, `failed-${id}`, {
+          note: {
               kind: 'failed',
               title: `Not delivered to ${name}`,
               body: reason ?? 'Your text couldn’t be sent. Open the conversation to try again.',
@@ -275,15 +291,10 @@ export async function registerAndroidRoutes(
               id,
               ts: Date.now(),
               ttl: 86_400,
-            },
-            { host: req.headers.host }
-          ),
-          telegramAlert(
-            { repo, cfg, log: req.log },
-            meta.pairingId,
-            `⚠️ Not delivered to ${name}\n${reason ?? 'The text couldn’t be sent.'}`
-          ),
-        ]);
+          },
+          telegram: { text: `⚠️ Not delivered to ${name}\n${reason ?? 'The text couldn’t be sent.'}` },
+          host: req.headers.host ?? null,
+        });
       }
     }
 

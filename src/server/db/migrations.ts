@@ -419,4 +419,32 @@ CREATE TABLE IF NOT EXISTS auto_replies (
 -- Which SIM (0 or 1) a call came in on or went out from; NULL when the phone didn't say.
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS sim_slot INTEGER;
 ` },
+  { id: '011_notify_plan.sql', sql: `
+-- How a pairing wants to be told: which ways, and whether at once or one after another.
+CREATE TABLE IF NOT EXISTS notify_plans (
+  pairing_id UUID PRIMARY KEY REFERENCES pairings(id) ON DELETE CASCADE,
+  plan JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Notifications on their way, while it isn't sure yet that someone saw them.
+CREATE TABLE IF NOT EXISTS notify_jobs (
+  pairing_id UUID NOT NULL REFERENCES pairings(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  token UUID,
+  -- NULL: the app reported back before the text itself arrived here.
+  parcel JSONB,
+  ways JSONB NOT NULL DEFAULT '[]'::jsonb,
+  step INTEGER NOT NULL DEFAULT 0,
+  wait_s INTEGER NOT NULL DEFAULT 8,
+  app_failed BOOLEAN NOT NULL DEFAULT FALSE,
+  done BOOLEAN NOT NULL DEFAULT FALSE,
+  due_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (pairing_id, key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_notify_jobs_open ON notify_jobs (due_at) WHERE NOT done;
+CREATE INDEX IF NOT EXISTS idx_notify_jobs_token ON notify_jobs (token);
+` },
 ];

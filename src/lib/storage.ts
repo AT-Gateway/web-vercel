@@ -218,6 +218,21 @@ export function saveCachedInbox(pairingId: string, data: CachedInbox) {
     writeJson(INBOX_PREFIX + pairingId, data);
 }
 
+/** A list from last time (calls, contacts), kept and removed together with the inbox. */
+export function loadCachedList<T>(pairingId: string, name: "calls" | "contacts"): T[] | null {
+    if (!pairingId) return null;
+    const v = readJson<T[]>(`${INBOX_PREFIX}${pairingId}:${name}`);
+    return Array.isArray(v) ? v : null;
+}
+
+export function saveCachedList(
+    pairingId: string,
+    name: "calls" | "contacts",
+    list: unknown[]
+) {
+    if (pairingId) writeJson(`${INBOX_PREFIX}${pairingId}:${name}`, list);
+}
+
 /** Removes every cached inbox (they hold SMS bodies and verification codes). */
 export function clearCachedInbox() {
     try {

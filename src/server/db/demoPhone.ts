@@ -17,6 +17,7 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
   const pinned = new Set<string>();
   let scheduled: ScheduledRow[] = [];
   let autoReply: unknown = null;
+  let notifyPlan: unknown = null;
   /** Each SIM's network, and what it would be on with that. */
   const modes = ['auto', '3g_2g'];
   const networkOf = (mode: string) => (mode === '2g' ? '2G' : mode.startsWith('3g') ? '3G' : '4G');
@@ -312,6 +313,34 @@ export function createDemoPhone({ cfg, real, contactName, pushSubscriptions }: D
     },
     async hasSimilarInbound(pairingId, peer, body, ts) {
       return isPairing(pairingId) ? false : need().hasSimilarInbound(pairingId, peer, body, ts);
+    },
+    async getNotifyPlan(pairingId) {
+      return isPairing(pairingId) ? notifyPlan : need().getNotifyPlan(pairingId);
+    },
+    async setNotifyPlan(pairingId, plan) {
+      if (!isPairing(pairingId)) return need().setNotifyPlan(pairingId, plan);
+      notifyPlan = plan;
+    },
+    async openNotifyJob(job) {
+      return isPairing(job.pairingId) ? null : need().openNotifyJob(job);
+    },
+    async nextNotifyStep(pairingId, key, step) {
+      return isPairing(pairingId) ? null : need().nextNotifyStep(pairingId, key, step);
+    },
+    async waitForNotifyJob(pairingId, key, step) {
+      if (!isPairing(pairingId)) await need().waitForNotifyJob(pairingId, key, step);
+    },
+    async finishNotifyJob(pairingId, key) {
+      if (!isPairing(pairingId)) await need().finishNotifyJob(pairingId, key);
+    },
+    async confirmNotifyReceipt(token) {
+      if (real) await real.confirmNotifyReceipt(token);
+    },
+    async reportNotifyJob(pairingId, key, shown) {
+      return isPairing(pairingId) ? null : need().reportNotifyJob(pairingId, key, shown);
+    },
+    async dueNotifyJobs(id) {
+      return isGateway(id) ? { due: [], plan: notifyPlan, waiting: false } : need().dueNotifyJobs(id);
     },
   };
 }

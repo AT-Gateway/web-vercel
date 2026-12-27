@@ -92,6 +92,7 @@ export async function buildApiRuntime(): Promise<ApiRuntime> {
         pathname === '/api/sms/stream' ||
         // Called by the service worker, which has no pair token; the old endpoint proves it.
         pathname === '/api/push/rotate' ||
+        pathname === '/api/push/shown' ||
         pathname.startsWith('/api/telegram/webhook/')
     ) {
       return;

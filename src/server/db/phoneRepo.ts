@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { PRIVATE_KINDS, type ControlCommand } from '../../lib/controls';
+import type { Channel } from '../../lib/notifyPlan';
 import { normalizePhone } from '../utils/phone';
 
 export type CallState = 'ringing' | 'answered' | 'missed' | 'declined' | 'outgoing';
@@ -97,6 +98,19 @@ function mapCommand(row: any): CommandRow {
     createdAt: Number(row.created_at_ms),
   };
 }
+
+/** A notification that tries one way after another. */
+export type NotifyJob = {
+  pairingId: string;
+  key: string;
+  token: string;
+  /** See Parcel in services/deliver.ts. */
+  parcel: unknown;
+  ways: Channel[];
+  step: number;
+  appFailed: boolean;
+  done: boolean;
+};
 
 /** Everything about the phone itself: status, calls, remote actions, push settings. */
 export function createPhoneRepo(pool: Pool) {
@@ -610,6 +624,132 @@ export function createPhoneRepo(pool: Pool) {
     return (r.rowCount ?? 0) > 0;
   }
 
+  // ---------------- one way after another ----------------
+
+  async function getNotifyPlan(pairingId: string): Promise<unknown> {
+    const r = await pool.query('SELECT plan FROM notify_plans WHERE pairing_id = $1', [pairingId]);
+    return (r.rows[0] as any)?.plan ?? null;
+  }
+
+  async function setNotifyPlan(pairingId: string, plan: unknown) {
+    await pool.query(
+      `
+      INSERT INTO notify_plans(pairing_id, plan) VALUES ($1, $2::jsonb)
+      ON CONFLICT (pairing_id) DO UPDATE SET plan = EXCLUDED.plan, updated_at = now()
+      `,
+      [pairingId, JSON.stringify(plan)]
+    );
+  }
+
+  const toJob = (row: any): NotifyJob => ({
+    pairingId: String(row.pairing_id),
+    key: String(row.key),
+    token: String(row.token ?? ''),
+    parcel: row.parcel ?? null,
+    ways: Array.isArray(row.ways) ? row.ways : [],
+    step: Number(row.step),
+    appFailed: row.app_failed === true,
+    done: row.done === true,
+  });
+
+  /** Remembers what is on its way. The app may have reported back before this. Null when it is known already. */
+  async function openNotifyJob(j: {
+    pairingId: string; key: string; token: string; parcel: unknown; ways: Channel[]; waitS: number;
+  }): Promise<NotifyJob | null> {
+    await pool.query(`DELETE FROM notify_jobs WHERE created_at < now() - interval '2 days'`);
+    const r = await pool.query(
+      `
+      INSERT INTO notify_jobs(pairing_id, key, token, parcel, ways, wait_s, due_at)
+      VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, now() + make_interval(secs => $6 + 2))
+      ON CONFLICT (pairing_id, key) DO UPDATE SET
+        token = EXCLUDED.token, ways = EXCLUDED.ways, wait_s = EXCLUDED.wait_s, due_at = EXCLUDED.due_at,
+        -- Shown by the app: that only settles it when the app is one of the ways.
+        done = notify_jobs.done AND EXCLUDED.ways ? 'app',
+        parcel = CASE WHEN notify_jobs.done AND EXCLUDED.ways ? 'app' THEN '{}'::jsonb ELSE EXCLUDED.parcel END
+      WHERE notify_jobs.parcel IS NULL
+      RETURNING *
+      `,
+      [j.pairingId, j.key, j.token, JSON.stringify(j.parcel), JSON.stringify(j.ways), j.waitS]
+    );
+    return r.rows[0] ? toJob(r.rows[0]) : null;
+  }
+
+  /** Moves on to the next way. Null when someone else just did, or there is nothing left to do. */
+  async function nextNotifyStep(pairingId: string, key: string, step: number): Promise<NotifyJob | null> {
+    const r = await pool.query(
+      `
+      UPDATE notify_jobs SET step = step + 1, due_at = now() + make_interval(secs => wait_s + 30)
+      WHERE pairing_id = $1 AND key = $2 AND step = $3 AND NOT done AND step + 1 < jsonb_array_length(ways)
+      RETURNING *
+      `,
+      [pairingId, key, step]
+    );
+    return r.rows[0] ? toJob(r.rows[0]) : null;
+  }
+
+  /** It was sent; its confirmation has this long to arrive. */
+  async function waitForNotifyJob(pairingId: string, key: string, step: number) {
+    await pool.query(
+      'UPDATE notify_jobs SET due_at = now() + make_interval(secs => wait_s) WHERE pairing_id = $1 AND key = $2 AND step = $3',
+      [pairingId, key, step]
+    );
+  }
+
+  async function finishNotifyJob(pairingId: string, key: string) {
+    // What it said isn't needed anymore.
+    await pool.query(
+      `UPDATE notify_jobs SET done = TRUE, due_at = NULL, parcel = '{}'::jsonb WHERE pairing_id = $1 AND key = $2`,
+      [pairingId, key]
+    );
+  }
+
+  async function confirmNotifyReceipt(token: string) {
+    await pool.query(`UPDATE notify_jobs SET done = TRUE, due_at = NULL, parcel = '{}'::jsonb WHERE token = $1`, [token]);
+  }
+
+  async function reportNotifyJob(pairingId: string, key: string, shown: boolean): Promise<NotifyJob | null> {
+    const r = await pool.query(
+      `
+      INSERT INTO notify_jobs(pairing_id, key, app_failed, done) VALUES ($1, $2, NOT $3::boolean, $3::boolean)
+      ON CONFLICT (pairing_id, key) DO UPDATE SET
+        app_failed = NOT $3::boolean,
+        done = notify_jobs.done OR $3::boolean,
+        due_at = CASE WHEN $3::boolean THEN NULL ELSE notify_jobs.due_at END,
+        parcel = CASE WHEN $3::boolean AND notify_jobs.parcel IS NOT NULL THEN '{}'::jsonb ELSE notify_jobs.parcel END
+      RETURNING *
+      `,
+      [pairingId, key, shown]
+    );
+    return r.rows[0] ? toJob(r.rows[0]) : null;
+  }
+
+  /** Jobs whose time is up, already moved to their next way, and this phone's plan. */
+  async function dueNotifyJobs(gatewayDeviceId: string): Promise<{ due: NotifyJob[]; plan: unknown; waiting: boolean }> {
+    const due = await pool.query(
+      `
+      UPDATE notify_jobs SET step = step + 1, due_at = now() + make_interval(secs => wait_s + 30)
+      WHERE NOT done AND due_at <= now() AND parcel IS NOT NULL AND step + 1 < jsonb_array_length(ways)
+        AND pairing_id IN (SELECT id FROM pairings WHERE gateway_device_id = $1)
+      RETURNING *
+      `,
+      [gatewayDeviceId]
+    );
+    const r = await pool.query(
+      `
+      SELECT p.id,
+        (SELECT plan FROM notify_plans n WHERE n.pairing_id = p.id) AS plan,
+        EXISTS (
+          SELECT 1 FROM notify_jobs j
+          WHERE j.pairing_id = p.id AND NOT j.done AND j.due_at IS NOT NULL AND j.created_at > now() - interval '5 minutes'
+        ) AS waiting
+      FROM pairings p WHERE p.gateway_device_id = $1 ORDER BY p.created_at DESC LIMIT 1
+      `,
+      [gatewayDeviceId]
+    );
+    const row = r.rows[0] as any;
+    return { due: due.rows.map(toJob), plan: row?.plan ?? null, waiting: row?.waiting === true };
+  }
+
   // ---------------- pairing code guesses ----------------
 
   /** Wrong codes in the last 10 minutes, from this address and from everyone. */
@@ -688,6 +828,15 @@ export function createPhoneRepo(pool: Pool) {
     countPairFailures,
     recordPairFailure,
     hasSimilarInbound,
+    getNotifyPlan,
+    setNotifyPlan,
+    openNotifyJob,
+    nextNotifyStep,
+    waitForNotifyJob,
+    finishNotifyJob,
+    confirmNotifyReceipt,
+    reportNotifyJob,
+    dueNotifyJobs,
   };
 }
 

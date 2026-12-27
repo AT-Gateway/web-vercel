@@ -7,11 +7,16 @@
 // Words that mark a message as carrying a verification code (English + Persian,
 // plus the Arabic-letter spellings ك/ي that some senders and keyboards use).
 const KEYWORD =
-    /(code|otp|one[- ]time|pin\b|passcode|password|verif|verification|login|sign[- ]?in|2fa|security|کد|رمز|تایید|تأیید|یکبار|كد|تاييد|تأييد)/gi;
+    /(code|otp|one[- ]time|pin\b|passcode|password|verif|verification|login|log[- ]in|sign[- ]?in|2fa|security|authenticat|activat|کد|رمز|تایید|تأیید|یکبار|فعال|كد|تاييد|تأييد)/gi;
 
 // 4–8 digits, optionally Google-style "G-123456", not part of a longer number,
 // a phone number, a decimal, a time ("12:30") or a date ("2026-10-03").
-const CANDIDATE = /(?<![\d.,:/-])(?:G-)?(\d{4,8})(?![\d.,:/-]\d)/g;
+// Some are written in two halves: "123 456" or "123-456".
+const CANDIDATE = /(?<![\d.,:/*#+-]|\d )(?:G-)?(\d{4,8}|\d{3}[ -]\d{3})(?![\d.,:/-]\d|\d|[*#]| \d{3}(?!\d))/g;
+
+// An amount of money next to a number: banks write it right before the code.
+const MONEY_BEFORE = /(مبلغ|\$|€|£|usd|irr|eur|amount)[\s:]*$/i;
+const MONEY_AFTER = /^\s*(ریال|ريال|تومان|تومن|rial|toman|irr|usd|eur|\$|€|£)/i;
 
 const PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
 const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
@@ -39,8 +44,10 @@ export function extractCode(raw: string): string | null {
     let best: { code: string; distance: number } | null = null;
     for (const m of text.matchAll(CANDIDATE)) {
         const at = m.index ?? 0;
+        const end = at + m[0].length;
+        if (MONEY_BEFORE.test(text.slice(0, at)) || MONEY_AFTER.test(text.slice(end))) continue;
         const distance = Math.min(...keywords.map((k) => Math.abs(k - at)));
-        if (!best || distance < best.distance) best = { code: m[1], distance };
+        if (!best || distance < best.distance) best = { code: m[1].replace(/\D/g, ""), distance };
     }
     return best?.code ?? null;
 }

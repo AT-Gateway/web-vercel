@@ -25,6 +25,7 @@ import { Spinner } from "@/components/ios/Spinner";
 import { Switch } from "@/components/ios/Switch";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
+import { NotifyWays } from "@/features/settings/NotifyWays";
 import { PageHeader } from "@/features/settings/SettingsNav";
 
 const MESSAGE_CHOICES: Array<{
@@ -216,6 +217,8 @@ export function NotificationsPage() {
                             }
                         />
                     </Section>
+
+                    <NotifyWays token={token} />
 
                     {on && info ? (
                         <>

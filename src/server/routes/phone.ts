@@ -3,8 +3,7 @@ import type { AppConfig } from '../config';
 import type { createRepo } from '../db/repo';
 import type { CallState, CommandKind } from '../db/phoneRepo';
 import type { SseHub } from '../realtime/sseHub';
-import { telegramAlert } from '../services/alerts';
-import { notifyPairing } from '../services/notify';
+import { deliver } from '../services/deliver';
 import { checkControl, isControlKind, normalizeAutoReply, PRIVATE_KINDS } from '../../lib/controls';
 import { checkUssd } from '../../lib/ussd';
 import { simLabel } from '../../lib/sim';
@@ -50,15 +49,11 @@ export async function registerPhoneRoutes(
         if (level !== null && pairing && (await repo.claimBatteryAlert(gatewayDeviceId, level))) {
           const title = `Phone battery is at ${battery}%`;
           const text = 'Charge it soon, or texts and calls will stop arriving.';
-          await Promise.all([
-            notifyPairing(
-              { repo, cfg, log: req.log },
-              pairing.id,
-              { kind: 'phone', title, body: text, tag: 'phone-battery', path: '/?open=phone', ts: Date.now(), ttl: 3_600 },
-              { host: req.headers.host }
-            ),
-            telegramAlert({ repo, cfg, log: req.log }, pairing.id, `🪫 ${title}\n${text}`),
-          ]);
+          await deliver({ repo, cfg, log: req.log }, pairing.id, `battery-${Date.now()}`, {
+            note: { kind: 'phone', title, body: text, tag: 'phone-battery', path: '/?open=phone', ts: Date.now(), ttl: 3_600 },
+            telegram: { text: `🪫 ${title}\n${text}` },
+            host: req.headers.host ?? null,
+          });
         }
       }
     }
@@ -142,11 +137,8 @@ export async function registerPhoneRoutes(
       const sims = phone?.status?.sims;
       const sim = Array.isArray(sims) && sims.length > 1 ? simLabel(body.simSlotIndex, sims) : null;
       const detail = [name ? peer : '', sim].filter(Boolean).join(' · ');
-      await Promise.all([
-        notifyPairing(
-          { repo, cfg, log: req.log },
-          pairing.id,
-          {
+      await deliver({ repo, cfg, log: req.log }, pairing.id, `${ringing ? 'ring' : 'missed'}-${id}`, {
+        note: {
             kind: 'call',
             title: ringing ? `📞 ${who} is calling` : `Missed call from ${who}`,
             body: ringing
@@ -160,15 +152,10 @@ export async function registerPhoneRoutes(
             ts: Math.floor(startedAt),
             ttl: ringing ? 30 : 86_400,
             known: Boolean(name),
-          },
-          { host: req.headers.host }
-        ),
-        telegramAlert(
-          { repo, cfg, log: req.log },
-          pairing.id,
-          `${ringing ? '📞 Incoming call' : '📵 Missed call'}\n${who}${detail ? ` (${detail})` : ''}`
-        ),
-      ]);
+        },
+        telegram: { text: `${ringing ? '📞 Incoming call' : '📵 Missed call'}\n${who}${detail ? ` (${detail})` : ''}` },
+        host: req.headers.host ?? null,
+      });
     }
     return { ok: true, stored: true };
   });

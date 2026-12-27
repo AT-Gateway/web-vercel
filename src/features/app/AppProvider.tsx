@@ -153,7 +153,7 @@ export function useApp(): AppState {
     return ctx;
 }
 
-const POLL_MS = 12_000;
+const POLL_MS = 6_000;
 /** Rows fetched when a thread is first opened, and per "Load Earlier Messages". */
 const PAGE_SIZE = 100;
 /** Rows fetched by polls of a thread that is already loaded. */
@@ -670,6 +670,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
                 scheduleCacheSave();
                 void flushRef.current();
+                preloadRef.current(mapped);
             } catch (e) {
                 if (seq !== convReq.current) return;
                 // A revoked token signs the device out instead of failing quietly forever.
@@ -699,6 +700,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         [scheduleCacheSave, signOut, toast]
     );
     refreshConvRef.current = refreshConversations;
+
+    // Chats with something new are most likely opened next: have their messages ready.
+    // Once per new text, one after another, and only while nothing else is loading.
+    const preloaded = useRef(new Map<string, number>());
+    const preloadRef = useRef<(list: Conversation[]) => void>(() => {});
+    preloadRef.current = (list) => {
+        const s = sessionRef.current;
+        if (!s || document.visibilityState !== "visible") return;
+        const next = list
+            .filter((c) => {
+                if (!c.unreadCount || c.blocked || c.threadId === activeRef.current)
+                    return false;
+                if (preloaded.current.get(c.threadId) === c.lastTs) return false;
+                const have = messagesRef.current[c.threadId];
+                return (have?.[have.length - 1]?.ts ?? 0) < c.lastTs;
+            })
+            .slice(0, 3);
+        for (const c of next) preloaded.current.set(c.threadId, c.lastTs);
+        void (async () => {
+            for (const c of next) {
+                try {
+                    const { messages: page = [] } = await listMessages(
+                        s.pairToken,
+                        c.threadId,
+                        PAGE_SIZE
+                    );
+                    if (sessionRef.current?.pairToken !== s.pairToken) return;
+                    // Opened meanwhile: that load knows more.
+                    if (c.threadId === activeRef.current || !page.length) continue;
+                    setMessagesByThread((prev) => {
+                        const before = prev[c.threadId] ?? [];
+                        const merged = mergeLatest(before, page, PAGE_SIZE, {
+                            retrying: new Set(),
+                            hidden: new Set(replacesRef.current.values()),
+                        });
+                        return merged === before ? prev : { ...prev, [c.threadId]: merged };
+                    });
+                    if (olderRef.current[c.threadId] === undefined)
+                        setOlder(c.threadId, page.length < PAGE_SIZE ? "end" : "more");
+                    touchRecent(c.threadId);
+                    scheduleCacheSave();
+                } catch {
+                    preloaded.current.delete(c.threadId);
+                    return;
+                }
+            }
+        })();
+    };
 
     const refreshBlocked = useCallback(async () => {
         const s = sessionRef.current;

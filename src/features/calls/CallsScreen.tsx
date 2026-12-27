@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     ArrowDownLeft,
     ArrowUpRight,
@@ -31,7 +31,7 @@ import { RingingCard } from "@/features/calls/RingingCard";
 import { CALL_LABEL, callerName, groupCalls, isRinging } from "@/features/calls/calls";
 import { toggleFavorite, useFavorites } from "@/features/contacts/favorites";
 import { type Person, PersonSheet } from "@/features/contacts/PersonSheet";
-import type { Favorite } from "@/lib/storage";
+import { type Favorite, loadCachedList, saveCachedList } from "@/lib/storage";
 
 const PAGE = 50;
 const POLL_MS = 4_000;
@@ -72,13 +72,24 @@ export function CallsScreen({
     const [more, setMore] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const token = session?.pairToken;
+    const pairingId = session?.pairingId ?? "";
 
+    // What was here last time, until the answer comes.
+    useEffect(() => {
+        const last = loadCachedList<Call>(pairingId, "calls");
+        if (last) setCalls((prev) => prev ?? last);
+    }, [pairingId]);
+
+    const answered = useRef(false);
     const load = useCallback(async () => {
         if (!token) return;
         try {
             const r = await listCalls(token, { limit: PAGE });
+            saveCachedList(pairingId, "calls", r.calls);
+            const isFirst = !answered.current;
+            answered.current = true;
             setCalls((prev) => {
-                if (!prev) {
+                if (!prev || isFirst) {
                     setMore(r.calls.length === PAGE);
                     return r.calls;
                 }
@@ -95,7 +106,7 @@ export function CallsScreen({
         } catch {
             setError(true);
         }
-    }, [token, seeCalls]);
+    }, [token, pairingId, seeCalls]);
 
     useEffect(() => {
         if (!active) return;

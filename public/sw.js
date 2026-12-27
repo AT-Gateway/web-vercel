@@ -77,19 +77,71 @@ self.addEventListener("fetch", (event) => {
     }
 });
 
+/** The build files a page needs to start. */
+function buildFiles(html) {
+    return [...new Set(html.match(/\/_next\/static\/[^"'\\\s)<>]+\.(?:js|css)/g) || [])];
+}
+
+/**
+ * The page is a single client-rendered shell, so the one from last time opens the app at
+ * once and the new one is fetched meanwhile for the next launch. Only when every build
+ * file it needs is here too: a newer deploy may have removed them from the server.
+ * (The app itself notices a new version and offers to reload.)
+ */
 async function navigationResponse(event) {
     const shell = await caches.open(SHELL_CACHE);
+    const files = await caches.open(STATIC_CACHE);
+    const cached = await shell.match("/").catch(() => undefined);
+
+    // A reload asks for the newest version.
+    if (cached && event.request.cache !== "reload" && event.request.cache !== "no-cache") {
+        const needed = buildFiles(await cached.clone().text());
+        const have = await Promise.all(needed.map((f) => files.match(f)));
+        if (needed.length && have.every(Boolean)) {
+            event.waitUntil(updateShell(shell, files).catch(() => {}));
+            return cached;
+        }
+    }
     try {
-        // Always prefer the network: a cached page could reference build files a
-        // newer deploy removed, which would leave the app unable to start.
         const res = await fetch(event.request);
-        // The page is a single client-rendered shell; keep "/" fresh for offline launches.
-        if (res.ok) event.waitUntil(shell.put("/", res.clone()));
+        // From the next launch on it opens at once.
+        if (res.ok) event.waitUntil(keepShell(shell, files, res.clone()).catch(() => {}));
         return res;
     } catch {
-        const cached = await shell.match("/");
         if (cached) return cached;
         throw new Error("offline and no cached app shell");
+    }
+}
+
+async function updateShell(shell, files) {
+    const res = await fetch("/", { cache: "no-cache" });
+    if (res.ok) await keepShell(shell, files, res);
+}
+
+/**
+ * Puts the newest page in place, after its build files, so it can always start. All of
+ * them: the page also names one for old browsers that this one never asks for.
+ */
+async function keepShell(shell, files, res) {
+    const needed = buildFiles(await res.clone().text());
+    if (!needed.length) return;
+    await Promise.all(
+        needed.map(async (f) => {
+            if (await files.match(f)) return;
+            const file = await fetch(f);
+            if (!file.ok) throw new Error(`missing ${f}`);
+            await files.put(f, file);
+        })
+    );
+    const before = await shell.match("/");
+    const old = before ? buildFiles(await before.text()) : [];
+    await shell.put("/", res);
+
+    // Files of builds before the one that is open now. Fonts and pictures stay.
+    const inUse = new Set([...needed, ...old]);
+    for (const req of await files.keys()) {
+        const { pathname } = new URL(req.url);
+        if (/\.(js|css)$/.test(pathname) && !inUse.has(pathname)) await files.delete(req);
     }
 }
 
@@ -225,6 +277,16 @@ async function showPush(note) {
         actions: code && !hidden ? [{ action: "copy-code", title: `Copy ${code}` }] : [],
         data: { ...data, lines, count },
     });
+
+    // The server keeps Telegram ready until it hears that this one was shown.
+    if (data.receipt) {
+        await fetch("/api/push/shown", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ receipt: data.receipt }),
+            keepalive: true,
+        }).catch(() => {});
+    }
 
     // Home-screen badge: unread conversations and missed calls, counted by the server.
     if (typeof data.unread === "number" && self.navigator.setAppBadge) {
