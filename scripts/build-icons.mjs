@@ -1,8 +1,8 @@
 /**
- * Generates every app icon asset from one geometry source.
+ * Generates every app icon asset from one drawing (scripts/build-mark.py).
  *
- * Mark: two phone-shaped links of one chain — the Android phone and the device
- * in your hand.
+ * Mark: an endless ribbon — two loops, the Android phone and the device in your
+ * hand, on one line that never breaks.
  *
  * Follows the iOS 26/27 app icon rules:
  * - 1024×1024, square, full-bleed and opaque; the system applies the rounded mask.
@@ -16,9 +16,10 @@
  * Run: yarn icons
  */
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
+import sharp from "sharp"; // comes with Next.js
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const SRC_DIR = path.join(ROOT, "assets/icon");
@@ -28,33 +29,23 @@ const S = 1024;
 // iOS app icon corner radius ≈ 22.37% of the edge (used only for previews/favicons).
 const R = Math.round(S * 0.2237);
 
-// ---- Geometry (1024 grid) ----
-// Two equal rounded links, each the other turned by 180° around the centre. Every link
-// is left open where it passes under the other one, so the mark needs no masks and works
-// as an Android vector too. It fits the 80% maskable circle.
-const STROKE = 76;
-const LINKS = [
-    "M582 436V566a86 86 0 0 1-86 86H338a86 86 0 0 1-86-86V308a86 86 0 0 1 86-86H496a86 86 0 0 1 86 86",
-    "M442 588V458a86 86 0 0 1 86-86H686a86 86 0 0 1 86 86V716a86 86 0 0 1-86 86H528a86 86 0 0 1-86-86",
-];
-const mark = (color, attrs = "") =>
-    `<g fill="none" stroke="${color}" stroke-width="${STROKE}"${attrs}>${LINKS.map((d) => `<path d="${d}"/>`).join("")}</g>`;
+// ---- The mark: drawn on a 100 grid, 92 wide ----
+const inner = async (name) =>
+    (await readFile(path.join(SRC_DIR, `${name}.svg`), "utf8")).replace(/^<svg[^>]*>|<\/svg>\s*$/g, "");
+const MARK = { color: await inner("mark"), tinted: await inner("mark-tinted"), plain: await inner("mark-plain") };
+const PLAIN_PATH = MARK.plain.match(/ d="([^"]+)"/)[1];
+/** The mark in the middle of a 1024 square, `width` wide. */
+const place = (body, width) => {
+    const scale = width / 92;
+    return `<g transform="translate(${512 - 50 * scale} ${512 - 50 * scale}) scale(${scale})">${body}</g>`;
+};
 
 // ---- Appearances ----
 const APPEARANCES = {
-    light: {
-        bg: ["#19C3C9", "#0787A8"],
-        glyph: ["#FFFFFF", "#FFFFFF"],
-    },
-    dark: {
-        bg: ["#26272B", "#131417"],
-        glyph: ["#7FEDF0", "#19B5C9"],
-    },
+    light: { bg: ["#FFFFFF", "#E8EEF6"], mark: MARK.color },
+    dark: { bg: ["#23262E", "#0C0E13"], mark: MARK.color },
     // Tinted icons are grayscale; iOS colors them with the user's tint.
-    tinted: {
-        bg: ["#000000", "#000000"],
-        glyph: ["#FFFFFF", "#C8C8C8"],
-    },
+    tinted: { bg: ["#000000", "#000000"], mark: MARK.tinted },
 };
 
 function background(a) {
@@ -68,16 +59,7 @@ function background(a) {
   <rect width="${S}" height="${S}" fill="url(#bg)"/>`;
 }
 
-function foreground(a) {
-    return `
-  <defs>
-    <linearGradient id="fg" x1="0" y1="184" x2="0" y2="840" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="${a.glyph[0]}"/>
-      <stop offset="1" stop-color="${a.glyph[1]}"/>
-    </linearGradient>
-  </defs>
-  ${mark("url(#fg)")}`;
-}
+const foreground = (a) => place(a.mark, 744);
 
 const svg = (body, { rounded = false } = {}) => {
     const clip = rounded
@@ -93,10 +75,12 @@ const full = (a, opts) => svg(background(a) + foreground(a), opts);
 
 /** Monochrome white glyph on transparent — Android notification badge. */
 const badge = () =>
-    svg(mark("#fff", ' transform="translate(512 512) scale(1.4) translate(-512 -512)"'));
+    svg(place(MARK.plain, 960));
 
-function png(svgText, size) {
-    return new Resvg(svgText, { fitTo: { mode: "width", value: size } }).render().asPng();
+/** Drawn three times as large and then reduced: the mark is many small pieces, whose edges would look rough. */
+async function png(svgText, size) {
+    const big = new Resvg(svgText, { fitTo: { mode: "width", value: size * 3 } }).render().asPng();
+    return sharp(big).resize({ width: size, kernel: "lanczos3" }).png({ compressionLevel: 9 }).toBuffer();
 }
 
 async function out(file, data) {
@@ -111,56 +95,67 @@ const { light, dark, tinted } = APPEARANCES;
 await out(path.join(SRC_DIR, "background.svg"), svg(background(light)));
 await out(path.join(SRC_DIR, "foreground.svg"), svg(foreground(light)));
 await out(path.join(SRC_DIR, "AppIcon.svg"), full(light));
-await out(path.join(SRC_DIR, "AppIcon-1024.png"), png(full(light), 1024));
-await out(path.join(SRC_DIR, "AppIcon-1024-dark.png"), png(full(dark), 1024));
-await out(path.join(SRC_DIR, "AppIcon-1024-tinted.png"), png(full(tinted), 1024));
+await out(path.join(SRC_DIR, "AppIcon-1024.png"), await png(full(light), 1024));
+await out(path.join(SRC_DIR, "AppIcon-1024-dark.png"), await png(full(dark), 1024));
+await out(path.join(SRC_DIR, "AppIcon-1024-tinted.png"), await png(full(tinted), 1024));
 
 // Web / PWA
-await out(path.join(PUBLIC_DIR, "icon.svg"), full(light));
-await out(path.join(PUBLIC_DIR, "favicon.svg"), full(light, { rounded: true }));
+// The drawing itself is 200 KB of tiny pieces, so these two hold a picture of it.
+const picture = async (opts) => {
+    const data = (await png(full(light, opts), 384)).toString("base64");
+    return svg(`<image width="${S}" height="${S}" href="data:image/png;base64,${data}"/>`);
+};
+await out(path.join(PUBLIC_DIR, "icon.svg"), await picture());
+await out(path.join(PUBLIC_DIR, "favicon.svg"), await picture({ rounded: true }));
 await out(
     path.join(PUBLIC_DIR, "favicon-32.png"),
-    png(full(light, { rounded: true }), 32)
+    await png(full(light, { rounded: true }), 32)
 );
 // iOS applies its own mask to touch icons, so this one stays square and opaque.
-await out(path.join(PUBLIC_DIR, "apple-touch-icon.png"), png(full(light), 180));
+await out(path.join(PUBLIC_DIR, "apple-touch-icon.png"), await png(full(light), 180));
 await out(
     path.join(PUBLIC_DIR, "icon-192.png"),
-    png(full(light, { rounded: true }), 192)
+    await png(full(light, { rounded: true }), 192)
 );
 await out(
     path.join(PUBLIC_DIR, "icon-512.png"),
-    png(full(light, { rounded: true }), 512)
+    await png(full(light, { rounded: true }), 512)
 );
-await out(path.join(PUBLIC_DIR, "icon-maskable-512.png"), png(full(light), 512));
-await out(path.join(PUBLIC_DIR, "badge-96.png"), png(badge(), 96));
+await out(path.join(PUBLIC_DIR, "icon-maskable-512.png"), await png(full(light), 512));
+await out(path.join(PUBLIC_DIR, "badge-96.png"), await png(badge(), 96));
 
 // iPhone app
 const IOS_ICONS = path.join(ROOT, "ios-app/ATGateway/Assets.xcassets/AppIcon.appiconset");
-await out(path.join(IOS_ICONS, "AppIcon-1024.png"), png(full(light), 1024));
-await out(path.join(IOS_ICONS, "AppIcon-1024-dark.png"), png(full(dark), 1024));
-await out(path.join(IOS_ICONS, "AppIcon-1024-tinted.png"), png(full(tinted), 1024));
+await out(path.join(IOS_ICONS, "AppIcon-1024.png"), await png(full(light), 1024));
+await out(path.join(IOS_ICONS, "AppIcon-1024-dark.png"), await png(full(dark), 1024));
+await out(path.join(IOS_ICONS, "AppIcon-1024-tinted.png"), await png(full(tinted), 1024));
+
+// Its code page shows the mark by itself, at 132 points.
+const alone = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 23 96 54">${MARK.color}</svg>`;
+const IOS_LOGO = path.join(ROOT, "ios-app/ATGateway/Assets.xcassets/Logo.imageset");
+for (const n of [2, 3]) await out(path.join(IOS_LOGO, `Logo@${n}x.png`), await png(alone, 132 * n));
 
 // Android gateway app: its own repository, so it may not be here.
 const ANDROID_RES = path.join(ROOT, "android-app/app/src/main/res");
-const vector = (size, scale, note = "") => `<?xml version="1.0" encoding="utf-8"?>
+const vector = (size, width, note = "") => `<?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/build-icons.mjs in the web project.${note} -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="${size}dp" android:height="${size}dp"
-    android:viewportWidth="${size}" android:viewportHeight="${size}">
-    <group android:scaleX="${scale}" android:scaleY="${scale}"
-        android:translateX="${size / 2 - 512 * scale}" android:translateY="${size / 2 - 512 * scale}">
-${LINKS.map((d) => `        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="${STROKE}"\n            android:pathData="${d}" />`).join("\n")}
+    android:viewportWidth="100" android:viewportHeight="100">
+    <group android:pivotX="50" android:pivotY="50" android:scaleX="${width / 92}" android:scaleY="${width / 92}">
+        <path android:fillColor="#FFFFFFFF" android:pathData="${PLAIN_PATH}" />
     </group>
 </vector>
 `;
 if (existsSync(ANDROID_RES)) {
-    const { default: sharp } = await import("sharp"); // comes with Next.js; Resvg only writes PNG
     // 72 of an adaptive icon's 108 units show; the rest is room for the launcher's effects.
+    // Its colours follow the line, which Android's own drawings can't do: a picture.
+    await rm(path.join(ANDROID_RES, "drawable/ic_launcher_foreground.xml"), { force: true });
     await out(
-        path.join(ANDROID_RES, "drawable/ic_launcher_foreground.xml"),
-        vector(108, 72 / 1024)
+        path.join(ANDROID_RES, "drawable-xxxhdpi/ic_launcher_foreground.webp"),
+        await sharp(await png(svg(place(MARK.color, 744 * (72 / 108))), 432)).webp({ lossless: true }).toBuffer()
     );
+    await out(path.join(ANDROID_RES, "drawable/ic_launcher_plain.xml"), vector(108, 50));
     await out(
         path.join(ANDROID_RES, "drawable/ic_launcher_background.xml"),
         `<?xml version="1.0" encoding="utf-8"?>
@@ -174,7 +169,7 @@ if (existsSync(ANDROID_RES)) {
         path.join(ANDROID_RES, "drawable/ic_gateway.xml"),
         vector(
             24,
-            20 / 656,
+            94,
             " Still, for the status bar; Android's own upload icon keeps moving."
         )
     );
@@ -190,7 +185,7 @@ if (existsSync(ANDROID_RES)) {
         ["xxxhdpi", 192],
     ]) {
         const dir = path.join(ANDROID_RES, `mipmap-${density}`);
-        const webp = (text) => sharp(png(text, size)).webp({ lossless: true }).toBuffer();
+        const webp = async (text) => sharp(await png(text, size)).webp({ lossless: true }).toBuffer();
         await out(
             path.join(dir, "ic_launcher.webp"),
             await webp(full(light, { rounded: true }))
@@ -230,7 +225,7 @@ const SPLASH_TITLE = "AT Gateway";
 const SPLASH_SUBTITLE = "Your phone, on every device";
 const SPLASH_FONT =
     "SF Pro Display, SF Pro Text, Helvetica Neue, Helvetica, Arial, sans-serif";
-const iconPngB64 = Buffer.from(png(full(light), 512)).toString("base64");
+const iconPngB64 = (await png(full(light), 512)).toString("base64");
 
 /** Mirrors the in-page splash, in CSS px scaled by the device pixel ratio. */
 function splash(cw, ch, dpr, theme) {

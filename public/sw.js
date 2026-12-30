@@ -4,7 +4,7 @@
 // Enabled only when registered as /sw.js?cache=1 (production; see src/lib/sw.ts).
 // Bump VERSION to drop every cache from older workers.
 const CACHING = new URL(self.location.href).searchParams.get("cache") === "1";
-const VERSION = "v3";
+const VERSION = "v4";
 const SHELL_CACHE = `shell-${VERSION}`;
 const STATIC_CACHE = `static-${VERSION}`;
 const PRECACHE = [
