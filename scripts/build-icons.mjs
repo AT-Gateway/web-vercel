@@ -8,7 +8,7 @@
  * - 1024×1024, square, full-bleed and opaque; the system applies the rounded mask.
  * - Glyph kept inside the central safe area (it also fits the 80% maskable circle).
  * - Separate background / foreground layers for Icon Composer (Liquid Glass).
- * - Default (light), Dark and Tinted (grayscale) appearances.
+ * - Default (light), Dark and Tinted (grayscale) appearances. The website is always dark.
  *
  * Also writes the iPhone app's icon set and, when that folder is here, the Android
  * launcher and status bar icons.
@@ -94,7 +94,7 @@ const notice = (name, size, share = 1) => {
         size
     );
 };
-/** iOS has one picture for all notifications of an app: the bell. */
+/** iOS has one picture for all notifications of an app, and never a transparent one: the bell. */
 const bell = (a) =>
     svg(`${background(a)}<g transform="translate(512 512) scale(7.6) translate(-50 -50)">${noticeLogo.status}</g>`);
 
@@ -120,29 +120,29 @@ await out(path.join(SRC_DIR, "AppIcon-1024.png"), await png(full(light), 1024));
 await out(path.join(SRC_DIR, "AppIcon-1024-dark.png"), await png(full(dark), 1024));
 await out(path.join(SRC_DIR, "AppIcon-1024-tinted.png"), await png(full(tinted), 1024));
 
-// Web / PWA
+// Web / PWA: always the dark one, also where the device or the page is light.
 // The drawing itself is 200 KB of tiny pieces, so these two hold a picture of it.
 const picture = async (opts) => {
-    const data = (await png(full(light, opts), 384)).toString("base64");
+    const data = (await png(full(dark, opts), 384)).toString("base64");
     return svg(`<image width="${S}" height="${S}" href="data:image/png;base64,${data}"/>`);
 };
 await out(path.join(PUBLIC_DIR, "icon.svg"), await picture());
 await out(path.join(PUBLIC_DIR, "favicon.svg"), await picture({ rounded: true }));
 await out(
     path.join(PUBLIC_DIR, "favicon-32.png"),
-    await png(full(light, { rounded: true }), 32)
+    await png(full(dark, { rounded: true }), 32)
 );
 // iOS applies its own mask to touch icons, so this one stays square and opaque.
-await out(path.join(PUBLIC_DIR, "apple-touch-icon.png"), await png(full(light), 180));
+await out(path.join(PUBLIC_DIR, "apple-touch-icon.png"), await png(full(dark), 180));
 await out(
     path.join(PUBLIC_DIR, "icon-192.png"),
-    await png(full(light, { rounded: true }), 192)
+    await png(full(dark, { rounded: true }), 192)
 );
 await out(
     path.join(PUBLIC_DIR, "icon-512.png"),
-    await png(full(light, { rounded: true }), 512)
+    await png(full(dark, { rounded: true }), 512)
 );
-await out(path.join(PUBLIC_DIR, "icon-maskable-512.png"), await png(full(light), 512));
+await out(path.join(PUBLIC_DIR, "icon-maskable-512.png"), await png(full(dark), 512));
 await out(path.join(PUBLIC_DIR, "badge-96.png"), await png(badge(), 96));
 // One for each kind of web notification: sw.js.
 for (const name of ["text", "code", "missed", "status"])
@@ -184,16 +184,9 @@ const IOS_ICONS = path.join(ROOT, "ios-app/ATGateway/Assets.xcassets/AppIcon.app
         JSON.stringify({ images, info: { author: "xcode", version: 1 } }, null, 2) + "\n"
     );
 }
-// The kind, on the right side of a notification. iOS shows this picture again across the opened one, so it is
-// a low strip there, and only the middle of it is cut out for the small one (NoticeSign.swift).
+// The kind, on the right side of a notification (NoticeSign.swift) and small in the opened one (ATGatewayNotice).
 for (const name of NOTICES)
-    await out(
-        path.join(ROOT, "ios-app/ATGateway/Notices", `Notice-${name}.png`),
-        await sharp({ create: { width: 1440, height: 180, channels: 4, background: "#0000" } })
-            .composite([{ input: await notice(name, 168), left: 636, top: 6 }])
-            .png({ compressionLevel: 9 })
-            .toBuffer()
-    );
+    await out(path.join(ROOT, "ios-app/Notices", `Notice-${name}.png`), await notice(name, 420, 0.96));
 
 // Its code page shows the mark by itself, at 132 points.
 const alone = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 23 96 54">${MARK.color}</svg>`;

@@ -4,7 +4,7 @@
 // Enabled only when registered as /sw.js?cache=1 (production; see src/lib/sw.ts).
 // Bump VERSION to drop every cache from older workers.
 const CACHING = new URL(self.location.href).searchParams.get("cache") === "1";
-const VERSION = "v6";
+const VERSION = "v7";
 const SHELL_CACHE = `shell-${VERSION}`;
 const STATIC_CACHE = `static-${VERSION}`;
 const PRECACHE = [
@@ -13,7 +13,7 @@ const PRECACHE = [
     "/icon-192.png",
     "/icon-512.png",
     "/apple-touch-icon.png",
-    "/favicon.svg",
+    "/favicon.svg?v=2",
     "/notice-text.png",
     "/notice-code.png",
     "/notice-missed.png",

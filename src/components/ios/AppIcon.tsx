@@ -6,7 +6,7 @@ export function AppIcon({ size = 96 }: { size?: number }) {
     return (
         <span
             aria-hidden
-            className="block shrink-0 overflow-hidden shadow-[0_12px_32px_rgb(0_0_0/0.18),0_0_0_0.5px_rgb(0_0_0/0.08)]"
+            className="block shrink-0 overflow-hidden shadow-[0_12px_32px_rgb(0_0_0/0.18),0_0_0_0.5px_rgb(0_0_0/0.08)] dark:shadow-[0_0_0_0.5px_rgb(255_255_255/0.2)]"
             style={{ width: size, height: size, borderRadius: size * 0.2237 }}
         >
             {/* eslint-disable-next-line @next/next/no-img-element */}
