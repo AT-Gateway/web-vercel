@@ -24,7 +24,7 @@ import { Button, GlassGroup, IconButton } from "@/components/ios/Button";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { Menu, useContextMenu } from "@/components/ios/Menu";
 import { Screen } from "@/components/ios/Screen";
-import { Spinner } from "@/components/ios/Spinner";
+import { LogoLoader } from "@/components/ios/LogoLoader";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
 import { RingingCard } from "@/features/calls/RingingCard";
@@ -162,6 +162,7 @@ export function CallsScreen({
         <>
             <Screen
                 title={title}
+                onRefresh={load}
                 trailing={
                     <GlassGroup>
                         <IconButton
@@ -220,9 +221,7 @@ export function CallsScreen({
                                 }
                             />
                         ) : (
-                            <div className="flex justify-center py-10">
-                                <Spinner />
-                            </div>
+                            <LogoLoader className="py-24" />
                         )
                     ) : calls.length === 0 ? (
                         <ContentUnavailable

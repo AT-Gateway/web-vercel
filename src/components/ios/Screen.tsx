@@ -3,6 +3,7 @@
 import React, { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { LargeTitle, NavBar } from "@/components/ios/NavBar";
+import { PullToRefresh } from "@/components/ios/PullToRefresh";
 
 /** A tab's main screen: large title that folds into the bar, content under both bars. */
 export function Screen({
@@ -12,6 +13,7 @@ export function Screen({
     trailing,
     center,
     grouped = false,
+    onRefresh,
     children,
     className,
 }: {
@@ -23,12 +25,15 @@ export function Screen({
     center?: React.ReactNode;
     /** Gray backdrop for inset-grouped content. */
     grouped?: boolean;
+    /** Pulling the page down reloads it. */
+    onRefresh?: () => Promise<unknown>;
     children: React.ReactNode;
     className?: string;
 }) {
     const [scrolled, setScrolled] = useState(false);
     const [showTitle, setShowTitle] = useState(false);
     const titleRef = useRef<HTMLHeadingElement>(null);
+    const scroller = useRef<HTMLDivElement>(null);
     return (
         <div
             className="relative flex h-full min-h-0 flex-col bg-[var(--list-bg)]"
@@ -46,7 +51,9 @@ export function Screen({
                 trailing={trailing}
                 center={center}
             />
+            <PullToRefresh scroller={scroller} onRefresh={onRefresh} />
             <div
+                ref={scroller}
                 data-tab-scroll
                 className={cn(
                     "min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[calc(60px+var(--safe-top))] pb-[var(--tab-pad)]",

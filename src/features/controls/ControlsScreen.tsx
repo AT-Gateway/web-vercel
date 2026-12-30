@@ -34,6 +34,7 @@ import { Menu } from "@/components/ios/Menu";
 import { Screen } from "@/components/ios/Screen";
 import { Slider } from "@/components/ios/Slider";
 import { Spinner } from "@/components/ios/Spinner";
+import { LogoLoader } from "@/components/ios/LogoLoader";
 import { Switch } from "@/components/ios/Switch";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
@@ -236,7 +237,7 @@ export function ControlsScreen({
 
     if (!phone.info) {
         return (
-            <Screen title="Controls" grouped>
+            <Screen title="Controls" grouped onRefresh={phone.load}>
                 {phone.error ? (
                     <ContentUnavailable
                         className="pt-16"
@@ -250,9 +251,7 @@ export function ControlsScreen({
                         }
                     />
                 ) : (
-                    <div className="flex justify-center py-16">
-                        <Spinner size={26} />
-                    </div>
+                    <LogoLoader className="py-24" />
                 )}
             </Screen>
         );
@@ -285,15 +284,16 @@ export function ControlsScreen({
             <Screen
                 title={phone.name}
                 grouped
+                onRefresh={off ? phone.load : refresh}
                 subtitle={
                     <span className="flex items-center gap-1.5">
-                        <span
-                            aria-hidden
-                            className={cn(
-                                "size-2 rounded-full",
-                                online ? "bg-green" : "bg-gray"
-                            )}
-                        />
+                        {online ? (
+                            // Drawn by the user, as in the iPhone app: "connected over the internet".
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src="/link-internet.svg" alt="" className="size-[18px]" />
+                        ) : (
+                            <span aria-hidden className="bg-gray size-2 rounded-full" />
+                        )}
                         {presence}
                     </span>
                 }

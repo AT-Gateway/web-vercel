@@ -17,7 +17,7 @@ import { Button } from "@/components/ios/Button";
 import { useConfirm } from "@/components/ios/ConfirmDialog";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { NavBar } from "@/components/ios/NavBar";
-import { Spinner } from "@/components/ios/Spinner";
+import { LogoLoader } from "@/components/ios/LogoLoader";
 import {
     blurActiveField,
     useDismissKeyboardOnDrag,
@@ -327,9 +327,7 @@ export const ThreadView = memo(function ThreadView({
                 style={{ touchAction: "pan-y" }}
             >
                 {loading ? (
-                    <div className="flex flex-1 items-center justify-center">
-                        <Spinner size={24} />
-                    </div>
+                    <LogoLoader className="flex-1 justify-center" />
                 ) : items.length === 0 && loadError ? (
                     <div className="flex flex-1 items-center justify-center">
                         <ContentUnavailable

@@ -27,6 +27,7 @@ import { List, Row, Section } from "@/components/ios/List";
 import { SearchField } from "@/components/ios/SearchField";
 import { Sheet, SheetBody, SheetClose, SheetHeader } from "@/components/ios/Sheet";
 import { Spinner } from "@/components/ios/Spinner";
+import { LogoLoader } from "@/components/ios/LogoLoader";
 import { useToast } from "@/components/ios/Toast";
 import type { Phone } from "@/features/controls/usePhone";
 
@@ -46,12 +47,7 @@ function parse<T>(json: string | null | undefined): T | null {
 }
 
 function Loading({ label }: { label: string }) {
-    return (
-        <div role="status" className="flex flex-col items-center gap-3 py-16">
-            <Spinner size={26} />
-            <p className="text-subhead text-label-2">{label}</p>
-        </div>
-    );
+    return <LogoLoader label={label} className="px-8 py-16 text-center" />;
 }
 
 // ---- Notifications ----

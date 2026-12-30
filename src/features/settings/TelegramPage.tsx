@@ -17,6 +17,7 @@ import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { List, Row, Section } from "@/components/ios/List";
 import { Switch } from "@/components/ios/Switch";
 import { Spinner } from "@/components/ios/Spinner";
+import { LogoLoader } from "@/components/ios/LogoLoader";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
 import { PageHeader } from "@/features/settings/SettingsNav";
@@ -164,9 +165,7 @@ export function TelegramPage() {
                 </div>
 
                 {loading ? (
-                    <div className="flex justify-center py-10">
-                        <Spinner />
-                    </div>
+                    <LogoLoader className="py-16" />
                 ) : error && !status ? (
                     <ContentUnavailable
                         className="pt-4"

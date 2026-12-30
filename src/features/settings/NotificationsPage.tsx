@@ -22,6 +22,7 @@ import { getOrCreateDeviceId } from "@/lib/storage";
 import { SheetBody } from "@/components/ios/Sheet";
 import { IconTile, List, Row, Section } from "@/components/ios/List";
 import { Spinner } from "@/components/ios/Spinner";
+import { LogoLoader } from "@/components/ios/LogoLoader";
 import { Switch } from "@/components/ios/Switch";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
@@ -377,9 +378,7 @@ export function NotificationsPage() {
                             </Section>
                         </>
                     ) : on ? (
-                        <div className="flex justify-center py-6">
-                            <Spinner />
-                        </div>
+                        <LogoLoader className="py-14" />
                     ) : null}
                 </List>
             </SheetBody>

@@ -43,6 +43,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <head>
                 {/* Apply the saved appearance before first paint to avoid a flash. */}
                 <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT_SCRIPT }} />
+                {/* The launch splash is a CSS background, which browsers would fetch last. */}
+                <link rel="preload" as="image" href="/loading.svg" fetchPriority="high" />
                 {/* Next emits only the generic mobile-web-app-capable tag for appleWebApp. */}
                 <meta name="apple-mobile-web-app-capable" content="yes" />
             </head>

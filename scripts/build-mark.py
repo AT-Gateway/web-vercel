@@ -1,11 +1,12 @@
 """Draws the AT Gateway mark: one endless ribbon whose colour turns along the way.
 
 Writes assets/icon/mark.svg (colour), mark-tinted.svg (greys, for tinted icons) and
-mark-plain.svg (one colour). scripts/build-icons.mjs makes every icon from these.
+mark-plain.svg (one colour), and what the iPhone app needs to draw it while something loads:
+mark-under.svg, mark-shade.svg, mark-over.svg and LogoLine.swift. scripts/build-icons.mjs makes every icon from these.
 
 Run: python3 scripts/build-mark.py [tube|ribbon|pen|cut] && yarn icons
 """
-import math,os,sys
+import math,os,sys,json
 # --- colour, mixed the way the eye sees it (OKLab) ---
 def lin(c): return c/12.92 if c<=.04045 else ((c+.055)/1.055)**2.4
 def gam(c): c=max(0,min(1,c)); return 12.92*c if c<=.0031308 else 1.055*c**(1/2.4)-.055
@@ -64,8 +65,8 @@ class Inf:
         for i in range(a,b,step): o.append(f'<path d="{s.shape(i,min(b,i+step)+(2 if i+step<b else 0))}" fill="{s.col((i+step/2)/s.N)}"/>')
         return ''.join(o)
     def line(s,a,b,k): return 'M'+'L'.join(F(s.off(i,k)) for i in range(a,b+1))
-    def art(s,u):
-        N=s.N; h=int(N*.085); st=s.style      # the piece around the crossing that lies on top
+    def art(s,u,layer=None):
+        N=s.N; h=int(N*(.13 if layer=='over' else .085)); st=s.style      # the piece around the crossing that lies on top
         under,over=(h,N-h),(-h,h); D='';B=''
         full=s.shape(h-2,N-h+2); top=s.shape(-h,h); whole=s.shape(0,N//2)+s.shape(N//2,N)
         D+=f'<clipPath id="{u}u"><path d="{s.shape(N//2-int(N*.13),N//2+int(N*.13))}"/></clipPath><clipPath id="{u}t"><path d="{top}"/></clipPath><clipPath id="{u}w"><path d="{whole}"/></clipPath>'
@@ -78,7 +79,8 @@ class Inf:
             B+=f'<g mask="url(#{u}m)">{s.strip(i0-8,i1+8)}</g>'+s.strip(h-8,i0)+s.strip(i1,N-h+8)
         else:
             B+=s.strip(h-8,N-h+8)
-            B+=f'<g clip-path="url(#{u}u)"><path d="{s.shape(-int(N*.10),int(N*.10),-1.08,1.08)}" fill="{st.get("shade","#04245E")}" opacity="{st.get("dark",.62)}" filter="url(#{u}b)"/></g>'
+            shade=f'<g clip-path="url(#{u}u)"><path d="{s.shape(-int(N*.10),int(N*.10),-1.08,1.08)}" fill="{st.get("shade","#04245E")}" opacity="{st.get("dark",.62)}" filter="url(#{u}b)"/></g>'
+            B+=shade
         B+=s.strip(-h,h)
         if st.get('tube'):
             a=st['tube']
@@ -94,6 +96,9 @@ class Inf:
                 return f'<g clip-path="url(#{u}{clip})"><g filter="url(#{u}e)">{o}</g></g>'
             under=edge(0,N,'w')
             j=B.rindex(s.strip(-h,h)); B=B[:j]+under+B[j:]+edge(-h-30,h+30,'t')
+            if layer=='under': B=s.strip(h-8,N-h+8)+edge(h-30,N-h+30,'w')
+            if layer=='over': B=s.strip(-h,h)+edge(-h-30,h+30,'t')
+            if layer=='shade': B=shade
         return f'<defs>{D}</defs>{B}'
     def outline(s,gap,step=5):
         """The mark as one plain shape, with a gap where it passes under itself: no masks, so Android can draw it too."""
@@ -119,3 +124,11 @@ if __name__=='__main__':
     out=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../assets/icon'); W,stops,style=KINDS[sys.argv[1] if len(sys.argv)>1 else 'tube']
     save=lambda name,b:open(f'{out}/{name}.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">{b}</svg>\n')
     m=Inf(W,stops,style); save('mark',m.art('c')); save('mark-tinted',Inf(W,GREY,dict(style,shade='#000000',tube=0)).art('g')); save('mark-plain',f'<path fill="#fff" d="{m.outline(3.1)}"/>')
+    for part in ('under','shade','over'): save('mark-'+part,m.art(part[0]*2,part))
+    # The middle of the line, from where it passes under itself: over the left loop, across, over the right one.
+    N=m.N; pts=[m.P[(N//2+i)%N] for i in range(0,N+1,4)]
+    open(f'{out}/mark-line.json','w').write(json.dumps({'width':m.W[0],'points':[[round(x,2),round(y,2)] for x,y in pts]})+'\n')
+    swift=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../ios-app/ATGateway/LogoLine.swift')
+    if os.path.isdir(os.path.dirname(swift)):
+        rows=[', '.join(f'{x:.2f}, {y:.2f}' for x,y in pts[i:i+8]) for i in range(0,len(pts),8)]
+        open(swift,'w').write('// Made by scripts/build-mark.py: the middle of the logo\'s line, on the drawing\'s 100 grid.\nenum LogoLine {\n    static let width = %.1f\n    static let points: [Double] = [\n        %s\n    ]\n}\n'%(m.W[0],',\n        '.join(rows)))

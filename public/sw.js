@@ -4,7 +4,7 @@
 // Enabled only when registered as /sw.js?cache=1 (production; see src/lib/sw.ts).
 // Bump VERSION to drop every cache from older workers.
 const CACHING = new URL(self.location.href).searchParams.get("cache") === "1";
-const VERSION = "v4";
+const VERSION = "v5";
 const SHELL_CACHE = `shell-${VERSION}`;
 const STATIC_CACHE = `static-${VERSION}`;
 const PRECACHE = [
@@ -14,6 +14,10 @@ const PRECACHE = [
     "/icon-512.png",
     "/apple-touch-icon.png",
     "/favicon.svg",
+    "/loading.svg",
+    "/loading-under.webp",
+    "/loading-shade.webp",
+    "/loading-over.webp",
     "/manifest.webmanifest",
 ];
 
@@ -69,7 +73,7 @@ self.addEventListener("fetch", (event) => {
 
     // Icons, launch images, manifest: serve cached, refresh in the background.
     if (
-        /^\/(icon|apple-touch-icon|favicon|badge|splash\/|manifest\.webmanifest)/.test(
+        /^\/(icon|apple-touch-icon|favicon|badge|loading|link|splash\/|manifest\.webmanifest)/.test(
             url.pathname
         )
     ) {

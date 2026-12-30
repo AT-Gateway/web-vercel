@@ -21,6 +21,7 @@ import { enablePush, prefetchVapidKey, pushSupport } from "@/lib/push";
 import { loadFlag, saveFlag } from "@/lib/storage";
 import { GlassGroup, IconButton, Button } from "@/components/ios/Button";
 import { LargeTitle, NavBar } from "@/components/ios/NavBar";
+import { PullToRefresh } from "@/components/ios/PullToRefresh";
 import { SearchField } from "@/components/ios/SearchField";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { Menu } from "@/components/ios/Menu";
@@ -108,6 +109,7 @@ export const ConversationList = memo(function ConversationList({
     const [confirmNode, confirm] = useConfirm();
     const titleRef = useRef<HTMLHeadingElement>(null);
     const lastOpened = useRef<string | null>(null);
+    const scroller = useRef<HTMLDivElement>(null);
     const dragDismiss = useDismissKeyboardOnDrag({ direction: "any" });
 
     const visible = useMemo(() => {
@@ -499,7 +501,12 @@ export const ConversationList = memo(function ConversationList({
                 }
             />
 
+            <PullToRefresh
+                scroller={scroller}
+                onRefresh={searching || searchOpen ? undefined : refreshConversations}
+            />
             <div
+                ref={scroller}
                 data-tab-scroll
                 className={cn(
                     "min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[calc(60px+var(--safe-top))] pb-[var(--tab-pad)]"

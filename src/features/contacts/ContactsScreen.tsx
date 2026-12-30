@@ -9,7 +9,7 @@ import { Button, IconButton } from "@/components/ios/Button";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { Screen } from "@/components/ios/Screen";
 import { SearchField } from "@/components/ios/SearchField";
-import { Spinner } from "@/components/ios/Spinner";
+import { LogoLoader } from "@/components/ios/LogoLoader";
 import { useBackDismiss } from "@/hooks/useBackDismiss";
 import { blurActiveField } from "@/hooks/useDismissKeyboardOnDrag";
 import { useApp } from "@/features/app/AppProvider";
@@ -145,6 +145,7 @@ export function ContactsScreen({
         >
             <Screen
                 title="Contacts"
+                onRefresh={query ? undefined : load}
                 trailing={
                     <IconButton
                         label="Add Contact"
@@ -175,9 +176,7 @@ export function ContactsScreen({
                             }
                         />
                     ) : (
-                        <div className="flex justify-center py-16">
-                            <Spinner size={26} />
-                        </div>
+                        <LogoLoader className="py-24" />
                     )
                 ) : letters.length === 0 ? (
                     <ContentUnavailable

@@ -7,7 +7,7 @@ import { getOrCreateDeviceId } from "@/lib/storage";
 import { describeThisDevice, isIOS, isStandalone } from "@/lib/device";
 import { normalizeDigits } from "@/lib/phone";
 import { cn } from "@/lib/utils";
-import { AppIcon } from "@/components/ios/AppIcon";
+import { LogoMark } from "@/components/ios/LogoLoader";
 import { Button } from "@/components/ios/Button";
 import { useApp } from "@/features/app/AppProvider";
 import { useToast } from "@/components/ios/Toast";
@@ -146,7 +146,7 @@ export function PairingScreen() {
         >
             <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col px-6 pt-[max(48px,8vh)] pb-6">
                 <div className="flex flex-col items-center text-center">
-                    <AppIcon size={88} />
+                    <LogoMark mode="whole" style={{ width: 128, height: 72 }} />
                     <h1 className="text-title-1 mt-6 font-bold">Connect Your Gateway</h1>
                     <p className="text-body text-label-2 mt-2">
                         Enter the 6-digit invite code from the AT Gateway app on your

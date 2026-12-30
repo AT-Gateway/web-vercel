@@ -16,7 +16,7 @@ import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { List, Row, Section } from "@/components/ios/List";
 import { SegmentedControl } from "@/components/ios/SegmentedControl";
 import { Sheet, SheetBody, SheetClose, SheetHeader } from "@/components/ios/Sheet";
-import { Spinner } from "@/components/ios/Spinner";
+import { LogoLoader } from "@/components/ios/LogoLoader";
 import { Switch } from "@/components/ios/Switch";
 import { useToast } from "@/components/ios/Toast";
 import { useApp } from "@/features/app/AppProvider";
@@ -91,9 +91,7 @@ export function AutoReplySheet({
             />
             <SheetBody className="pt-2">
                 {!draft ? (
-                    <div className="flex justify-center py-12">
-                        <Spinner />
-                    </div>
+                    <LogoLoader className="py-16" />
                 ) : (
                     <List>
                         <Section footer="Texts people who called and weren't answered, at most once every 6 hours each. Your carrier charges for each text as usual.">
@@ -215,9 +213,7 @@ export function ScheduledSheet({
                             }
                         />
                     ) : (
-                        <div className="flex justify-center py-12">
-                            <Spinner />
-                        </div>
+                        <LogoLoader className="py-16" />
                     )
                 ) : items.length === 0 ? (
                     <ContentUnavailable

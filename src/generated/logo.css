@@ -1,0 +1,28 @@
+/* Made by scripts/build-icons.mjs. */
+.logo-line {
+    fill: none;
+    stroke-width: 14.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 228.89px 457.77px;
+    stroke-dashoffset: calc(var(--at, 0) * 1px);
+}
+.logo-draws .logo-line { animation: logo-line 2.7s var(--logo-delay, 0s) infinite; }
+.logo-draws .logo-shade { animation: logo-shade 2.7s var(--logo-delay, 0s) infinite; }
+.logo-pulled .logo-line { stroke-dasharray: calc(var(--drawn, 0) * 228.89px) 457.77px; }
+.logo-pulled .logo-shade { opacity: clamp(0, (var(--drawn, 0) - 0.46) / 0.08, 1); }
+@keyframes logo-line {
+    0% { stroke-dasharray: 228.89px 457.77px; stroke-dashoffset: calc(var(--at, 0) * 1px); }
+    9.26% { stroke-dasharray: 228.89px 457.77px; stroke-dashoffset: calc(var(--at, 0) * 1px); animation-timing-function: cubic-bezier(0.47, 0, 0.53, 1); }
+    50% { stroke-dasharray: 0px 457.77px; stroke-dashoffset: calc(var(--at, 0) * 1px - 228.89px); animation-timing-function: step-end; }
+    50.01% { stroke-dasharray: 0px 457.77px; stroke-dashoffset: calc(var(--at, 0) * 1px); animation-timing-function: cubic-bezier(0.47, 0, 0.53, 1); }
+    100% { stroke-dasharray: 228.89px 457.77px; stroke-dashoffset: calc(var(--at, 0) * 1px); }
+}
+@keyframes logo-shade {
+    0%, 28.8% { opacity: 1; }
+    30.4%, 74% { opacity: 0; }
+    76%, 100% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .logo-draws .logo-line, .logo-draws .logo-shade { animation: none; }
+}

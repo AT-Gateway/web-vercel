@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" role="img" aria-labelledby="island-internet-label">
+  <title id="island-internet-label">Connected via the Internet</title>
+  <defs>
+    <linearGradient id="island-internet-band" x1="0.2" y1="1" x2="0.3" y2="0">
+      <stop offset="0" stop-color="#0666EF"/>
+      <stop offset="0.41" stop-color="#0AB6FF"/>
+      <stop offset="1" stop-color="#11F2F0"/>
+    </linearGradient>
+    <linearGradient id="island-internet-mer" x1="0.3" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#0051CF"/>
+      <stop offset="0.5" stop-color="#0999FE"/>
+      <stop offset="1" stop-color="#0568F8"/>
+    </linearGradient>
+    <linearGradient id="island-internet-eq" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#0398FA"/>
+      <stop offset="0.5" stop-color="#12DBF8"/>
+      <stop offset="1" stop-color="#0DEDFA"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-19 12 12)">
+    <path d="M12 2.15C6.4 5.26 6.32 18.74 12 21.85C17.68 18.74 17.6 5.26 12 2.15Z" fill="none" stroke="url(#island-internet-mer)" stroke-width="2.01" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="12" cy="12" r="9.69" stroke="url(#island-internet-band)" stroke-width="2.89" fill="none"/>
+    <path d="M2.34 12.12Q12 14.72 21.65 11.55" fill="none" stroke="url(#island-internet-eq)" stroke-width="2.93" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

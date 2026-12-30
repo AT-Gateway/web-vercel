@@ -8,7 +8,7 @@ import { getOrCreateDeviceId } from "@/lib/storage";
 import { SheetBody } from "@/components/ios/Sheet";
 import { Button } from "@/components/ios/Button";
 import { IconTile } from "@/components/ios/List";
-import { Spinner } from "@/components/ios/Spinner";
+import { LogoLoader } from "@/components/ios/LogoLoader";
 import { ContentUnavailable } from "@/components/ios/ContentUnavailable";
 import { useConfirm } from "@/components/ios/ConfirmDialog";
 import { useToast } from "@/components/ios/Toast";
@@ -122,9 +122,7 @@ export function DevicesPage() {
                         }
                     />
                 ) : devices === null ? (
-                    <div className="flex justify-center py-10">
-                        <Spinner />
-                    </div>
+                    <LogoLoader className="py-24" />
                 ) : (
                     <div className="px-4 pb-8">
                         <h3 className="text-footnote text-label-2 mb-[7px] px-4 uppercase">
