@@ -44,3 +44,9 @@ CLAUDE.md
 
 # Has secrets and its own git repo; this repo is public.
 android-app/
+
+# Not published.
+ios-app/
+PROJECT_OVERVIEW.md
+assets/logo-ideas/
+assets/web-app-preview.png
