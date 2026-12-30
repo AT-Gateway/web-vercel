@@ -191,6 +191,8 @@ export async function registerPairingRoutes(app: FastifyInstance, cfg: AppConfig
 
     const res = await repo.deletePairTokensByDevice(p.pairingId, deviceId);
     await repo.deletePushSubscription(p.pairingId, deviceId).catch(() => {});
+    // The phone then asks who still has access, and drops that device's direct link.
+    await repo.createCommand({ pairingId: p.pairingId, gatewayDeviceId: p.gatewayDeviceId, kind: 'refresh', args: {} }).catch(() => {});
 
     return { ok: true, deleted: res.deleted };
   });

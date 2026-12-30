@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { AppConfig } from '../config';
 import type { createRepo, PairingRow, TelegramChatSubscription } from '../db/repo';
 import type { SseHub } from '../realtime/sseHub';
@@ -9,6 +9,10 @@ import {
   telegramSend,
 } from '../services/telegram';
 import { showNumber } from '../../lib/phoneNumber';
+import { simsIn, simToUse } from '../services/sendingSim';
+
+/** Guessing a link code must be slow. */
+const MAX_WRONG_CODES = 5;
 
 /**
  * The SIM used for sending. There is no automatic selection: chats that never
@@ -65,6 +69,29 @@ function mainKeyboard(isEnabled = true) {
 
 function cleanLinkCode(code: string) {
   return String(code ?? '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+/**
+ * The id of the text a Telegram message becomes. Telegram delivers an update again when the
+ * answer took too long; the same message must not become a second SMS.
+ */
+export function smsIdFor(chatId: string, telegramMessageId: unknown): string {
+  if (typeof telegramMessageId !== 'number') return randomUUID();
+  const h = createHash('sha256').update(`telegram:${chatId}:${telegramMessageId}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** What a message answers (Telegram's own "Reply"): the SMS of an alert, something without a number, or nothing. */
+export function answeredAlert(msg: any): { smsId: string } | 'unclear' | null {
+  const to = msg?.reply_to_message;
+  if (!to?.from?.is_bot) return null;
+  const rows = to.reply_markup?.inline_keyboard;
+  for (const button of Array.isArray(rows) ? rows.flat() : []) {
+    const m = String(button?.callback_data ?? '').match(/^r:([0-9a-f-]{16,}):(?:keep|0|1)$/i);
+    if (m) return { smsId: m[1] };
+  }
+  // The bot's own "Reply mode ready" and "Queued" are about the chat that is open anyway.
+  return /^(↩️|✅)/.test(String(to.text ?? '')) ? null : 'unclear';
 }
 
 async function activePairingFor(
@@ -161,7 +188,8 @@ export async function handleTelegramUpdate(
 
   const botToken = cfg.telegram.botToken;
 
-  const msg = update?.message ?? update?.edited_message;
+  // An edited message was sent already: it isn't a second SMS.
+  const msg = update?.message;
   const cb = update?.callback_query;
 
   const chatIdRaw = cb?.message?.chat?.id ?? msg?.chat?.id;
@@ -184,9 +212,19 @@ export async function handleTelegramUpdate(
   }
 
   const linked = await repo.listTelegramSubscriptionsForChat(chatId);
-  const primary = linked.find((s) => s.enabled) ?? linked[0] ?? null;
   const session = await repo.getTelegramSession(chatId);
-  const gatewayDeviceId = session.gatewayDeviceId || primary?.gatewayDeviceId || cfg.defaultGatewayDeviceId;
+  const primary =
+    linked.find((s) => s.enabled && s.gatewayDeviceId === session.gatewayDeviceId) ??
+    linked.find((s) => s.enabled) ??
+    linked[0] ??
+    null;
+  const isOwner = cfg.telegram.allowedChatIds.includes(chatId);
+  /** A chat only ever reaches the gateways it was linked to. */
+  const mayUse = (id: string) => isOwner || linked.some((s) => s.gatewayDeviceId === id);
+  let gatewayDeviceId =
+    (session.gatewayDeviceId && mayUse(session.gatewayDeviceId) ? session.gatewayDeviceId : null) ||
+    primary?.gatewayDeviceId ||
+    cfg.defaultGatewayDeviceId;
 
   async function send(textOut: string, opts?: { replyMarkup?: any }) {
     await telegramSend({ botToken, chatId }, textOut, opts);
@@ -198,6 +236,17 @@ export async function handleTelegramUpdate(
     return false;
   }
 
+  /** Makes the sender of that SMS the one who is written to. Null when it is gone or isn't this chat's to see. */
+  async function openAlert(smsId: string) {
+    const meta = await repo.getMessageMeta(smsId);
+    if (!meta || !mayUse(meta.gatewayDeviceId)) return null;
+    const { norm, tail } = repo.normalizePhone(meta.peer);
+    session.gatewayDeviceId = meta.gatewayDeviceId;
+    session.lastPeer = meta.peer;
+    session.lastThreadId = tail || norm || meta.peer;
+    return meta;
+  }
+
   // ---------------- callback query ----------------
   if (cb) {
     const cbId = String(cb.id ?? '');
@@ -205,7 +254,7 @@ export async function handleTelegramUpdate(
 
     if (data === 'tg:status') {
       await telegramAnswerCallback(botToken, cbId).catch(() => {});
-      await sendStatus(botToken, chatId, cfg, repo, session, linked, gatewayDeviceId);
+      if (await requireLinkedOrLegacy()) await sendStatus(botToken, chatId, cfg, repo, session, linked, gatewayDeviceId);
       return;
     }
 
@@ -259,21 +308,15 @@ export async function handleTelegramUpdate(
       // ACK quickly with a hint.
       await telegramAnswerCallback(botToken, cbId, 'Reply mode set').catch(() => {});
 
-      const meta = await repo.getMessageMeta(messageId);
+      const meta = await openAlert(messageId);
       if (!meta) {
         await send('⚠️ Could not find that message.');
         return;
       }
 
-      const { norm, tail } = repo.normalizePhone(meta.peer);
-      const threadId = tail || norm || meta.peer;
-
-      session.gatewayDeviceId = meta.gatewayDeviceId;
-      session.lastPeer = meta.peer;
-      session.lastThreadId = threadId;
       // "keep" comes from alerts sent before explicit SIM buttons; it uses the chat's sending SIM.
       if (sim === '0' || sim === '1') session.defaultSimSlotIndex = Number(sim);
-      session.defaultSimSlotIndex = sendingSim(session.defaultSimSlotIndex);
+      session.defaultSimSlotIndex = simToUse(session.defaultSimSlotIndex, await simsIn(repo, meta.gatewayDeviceId));
       await repo.setTelegramSession(session);
 
       const peerName = await repo.lookupContactName(meta.gatewayDeviceId, meta.peer);
@@ -296,8 +339,14 @@ export async function handleTelegramUpdate(
   try {
     if (cmd.kind === 'link') {
       const code = cleanLinkCode(cmd.code);
+      const guesser = `telegram:${chatId}`;
+      if ((await repo.countPairFailures(guesser)).fromIp >= MAX_WRONG_CODES) {
+        await send('⏱ Too many wrong codes. Wait 10 minutes and try again.');
+        return;
+      }
       const link = await repo.consumeTelegramLinkCode(code);
       if (link.ok === false) {
+        await repo.recordPairFailure(guesser);
         const reason = link.reason;
         await send(
           reason === 'expired'
@@ -389,7 +438,7 @@ export async function handleTelegramUpdate(
     }
 
     if (cmd.kind === 'gateways') {
-      const gs = await repo.listGatewayDevices(25);
+      const gs = (await repo.listGatewayDevices(25)).filter((g) => mayUse(g.id));
       if (gs.length === 0) {
         await send('No gateways found yet. Start the Android app once so it registers.');
         return;
@@ -404,6 +453,10 @@ export async function handleTelegramUpdate(
     }
 
     if (cmd.kind === 'use_gateway') {
+      if (!mayUse(cmd.gatewayDeviceId)) {
+        await send('This chat isn’t linked to that gateway. Use /gateways to see yours.');
+        return;
+      }
       session.gatewayDeviceId = cmd.gatewayDeviceId;
       await repo.setTelegramSession(session);
       await send(`✅ Gateway set to: ${cmd.gatewayDeviceId}`);
@@ -487,11 +540,17 @@ export async function handleTelegramUpdate(
         return;
       }
 
-      const simSlotIndex = cmd.simSlotIndex ?? sendingSim(session.defaultSimSlotIndex);
+      const sims = await simsIn(repo, gatewayDeviceId);
+      // Named in the command, it is meant: never another number instead.
+      if (cmd.simSlotIndex !== null && sims.length > 0 && !sims.includes(cmd.simSlotIndex)) {
+        await send(`⚠️ ${fmtSim(cmd.simSlotIndex)} isn’t in the phone. Use /sms to send from ${fmtSim(sims[0])}.`);
+        return;
+      }
+      const simSlotIndex = cmd.simSlotIndex ?? simToUse(session.defaultSimSlotIndex, sims);
       const { norm, tail } = repo.normalizePhone(toNumber);
 
-      const id = randomUUID();
-      await repo.enqueueOutboundMessage({
+      const id = smsIdFor(chatId, msg?.message_id);
+      const { inserted } = await repo.enqueueOutboundMessage({
         id,
         pairingId,
         gatewayDeviceId,
@@ -505,6 +564,8 @@ export async function handleTelegramUpdate(
         simSlotIndex,
         subscriptionId: null,
       });
+
+      if (!inserted) return;
 
       hub.emit(pairingId, 'message', {
         id,
@@ -524,6 +585,16 @@ export async function handleTelegramUpdate(
     }
 
     if (cmd.kind === 'reply_text') {
+      const answered = answeredAlert(msg);
+      if (answered === 'unclear' || (answered && !(await openAlert(answered.smsId)))) {
+        await send('⚠️ I can’t tell which number that message belongs to, so nothing was sent. Use “Reply” under an SMS, or /sms <number> <message>.');
+        return;
+      }
+      if (answered) {
+        await repo.setTelegramSession(session);
+        gatewayDeviceId = session.gatewayDeviceId || gatewayDeviceId;
+      }
+
       if (!session.lastPeer) {
         await send('No active chat. Tap “Reply” under an inbound SMS or use /recent and /open.');
         return;
@@ -542,10 +613,10 @@ export async function handleTelegramUpdate(
       }
 
       const { norm, tail } = repo.normalizePhone(session.lastPeer);
-      const id = randomUUID();
-      const simSlotIndex = sendingSim(session.defaultSimSlotIndex);
+      const id = smsIdFor(chatId, msg?.message_id);
+      const simSlotIndex = simToUse(session.defaultSimSlotIndex, await simsIn(repo, gatewayDeviceId));
 
-      await repo.enqueueOutboundMessage({
+      const { inserted } = await repo.enqueueOutboundMessage({
         id,
         pairingId,
         gatewayDeviceId,
@@ -560,6 +631,8 @@ export async function handleTelegramUpdate(
         subscriptionId: null,
       });
 
+      if (!inserted) return;
+
       hub.emit(pairingId, 'message', {
         id,
         peer: session.lastPeer,
@@ -571,7 +644,8 @@ export async function handleTelegramUpdate(
 
       await repo.markThreadRead(pairingId, tail || norm || session.lastPeer);
 
-      await send(`✅ Queued reply via ${gatewayDeviceId} · ${fmtSim(simSlotIndex)}.`);
+      const name = await repo.lookupContactName(gatewayDeviceId, session.lastPeer).catch(() => null);
+      await send(`✅ Queued reply to ${name ?? showNumber(session.lastPeer)} · ${fmtSim(simSlotIndex)}.`);
       return;
     }
 

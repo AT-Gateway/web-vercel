@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { createPhoneRepo } from './phoneRepo';
-import { FA_FOLD_FROM, FA_FOLD_TO, normalizePhone, safePreview } from '../utils/phone';
+import { FA_FOLD_FROM, FA_FOLD_TO, foldSearchText, normalizePhone, safePreview } from '../utils/phone';
 
 export type DeviceType = 'pwa' | 'ios' | 'telegram' | 'android' | 'other';
 export type MessageDirection = 'in' | 'out';
@@ -853,18 +853,29 @@ export function createRepo(pool: Pool) {
     return r.rows.map(mapContact);
   }
 
+  /** "0912…", "+98912…" and "0098912…" are one number: compared without what stands before it. */
+  function numberPart(query: string): string | null {
+    if (/[^\d+()\-\s]/.test(foldSearchText(query))) return null;
+    const digits = foldSearchText(query).replace(/\D/g, '').replace(/^(?:00)?98(?=\d{3})|^0+/, '');
+    return digits.length >= 2 ? `%${digits}%` : null;
+  }
+
   async function searchContacts(gatewayDeviceId: string, query: string, limit: number): Promise<ContactRow[]> {
-    const q = `%${query}%`;
+    const literal = (t: string) => `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const r = await pool.query(
       `
       SELECT display_name, raw_number, norm, source, name_locked
       FROM contacts
       WHERE gateway_device_id = $1
-        AND (display_name ILIKE $2 OR raw_number ILIKE $2 OR norm ILIKE $2)
+        AND (
+          translate(display_name, '${FA_FOLD_FROM}', '${FA_FOLD_TO}') ILIKE translate($2, '${FA_FOLD_FROM}', '${FA_FOLD_TO}')
+          OR raw_number ILIKE $2
+          OR ($4::text IS NOT NULL AND norm LIKE $4)
+        )
       ORDER BY display_name ASC
       LIMIT $3
       `,
-      [gatewayDeviceId, q, limit]
+      [gatewayDeviceId, literal(query), limit, numberPart(query)]
     );
     return r.rows.map(mapContact);
   }
@@ -887,6 +898,17 @@ export function createRepo(pool: Pool) {
     const row = r.rows[0] as any;
     return row?.display_name ? String(row.display_name) : null;
   }
+
+  /**
+   * The contact's name for a row's number, as `ct`. One at most: a number saved in two
+   * formats would otherwise double every chat and message it belongs to.
+   */
+  const nameJoin = (alias: string) => `LEFT JOIN LATERAL (
+        SELECT display_name FROM contacts
+        WHERE gateway_device_id = p.gateway_device_id AND (norm = ${alias}.peer_norm OR tail = ${alias}.peer_tail)
+        ORDER BY (norm = ${alias}.peer_norm) DESC, updated_at DESC
+        LIMIT 1
+      ) ct ON TRUE`;
 
   // ---------------- conversations ----------------
 
@@ -975,15 +997,14 @@ export function createRepo(pool: Pool) {
         l.last_message_preview,
         l.last_body_is_encrypted,
         p.gateway_device_id,
-        COALESCE(ct_exact.display_name, ct_tail.display_name) AS peer_name,
+        ct.display_name AS peer_name,
         (b.thread_id IS NOT NULL) AS blocked,
         (mu.thread_id IS NOT NULL) AS muted,
         (pi.thread_id IS NOT NULL) AS pinned,
         COALESCE(u.unread, 0) AS unread_count
       FROM latest l
       JOIN pairings p ON p.id = l.pairing_id
-      LEFT JOIN contacts ct_exact ON ct_exact.gateway_device_id = p.gateway_device_id AND ct_exact.norm = l.peer_norm
-      LEFT JOIN contacts ct_tail ON ct_tail.gateway_device_id = p.gateway_device_id AND ct_tail.tail = l.peer_tail
+      ${nameJoin('l')}
       LEFT JOIN blocked_chats b ON b.pairing_id = l.pairing_id AND b.thread_id = l.thread_id
       LEFT JOIN muted_chats mu ON mu.pairing_id = l.pairing_id AND mu.thread_id = l.thread_id
       LEFT JOIN pinned_chats pi ON pi.pairing_id = l.pairing_id AND pi.thread_id = l.thread_id
@@ -1024,11 +1045,10 @@ export function createRepo(pool: Pool) {
       SELECT
         b.peer,
         p.gateway_device_id,
-        COALESCE(ct_exact.display_name, ct_tail.display_name) AS peer_name
+        ct.display_name AS peer_name
       FROM base b
       JOIN pairings p ON p.id = $1
-      LEFT JOIN contacts ct_exact ON ct_exact.gateway_device_id = p.gateway_device_id AND ct_exact.norm = b.peer_norm
-      LEFT JOIN contacts ct_tail ON ct_tail.gateway_device_id = p.gateway_device_id AND ct_tail.tail = b.peer_tail
+      ${nameJoin('b')}
       WHERE b.thread_id = $2
       ORDER BY b.last_message_ts_ms DESC
       LIMIT 1
@@ -1121,11 +1141,10 @@ export function createRepo(pool: Pool) {
         b.peer,
         b.note,
         EXTRACT(EPOCH FROM b.blocked_at) * 1000 AS blocked_at_ms,
-        COALESCE(ct_exact.display_name, ct_tail.display_name) AS peer_name
+        ct.display_name AS peer_name
       FROM blocked_chats b
       JOIN pairings p ON p.id = b.pairing_id
-      LEFT JOIN contacts ct_exact ON ct_exact.gateway_device_id = p.gateway_device_id AND ct_exact.norm = b.peer_norm
-      LEFT JOIN contacts ct_tail ON ct_tail.gateway_device_id = p.gateway_device_id AND ct_tail.tail = b.peer_tail
+      ${nameJoin('b')}
       WHERE b.pairing_id = $1
       ORDER BY b.blocked_at DESC
       `,
@@ -1404,11 +1423,10 @@ export function createRepo(pool: Pool) {
         m.subscription_id,
         m.created_by,
         p.gateway_device_id,
-        COALESCE(ct_exact.display_name, ct_tail.display_name) AS peer_name
+        ct.display_name AS peer_name
       FROM messages m
       JOIN pairings p ON p.id = m.pairing_id
-      LEFT JOIN contacts ct_exact ON ct_exact.gateway_device_id = p.gateway_device_id AND ct_exact.norm = m.peer_norm
-      LEFT JOIN contacts ct_tail ON ct_tail.gateway_device_id = p.gateway_device_id AND ct_tail.tail = m.peer_tail
+      ${nameJoin('m')}
       WHERE m.pairing_id = $1
         AND (
           m.peer = $2
@@ -1467,11 +1485,10 @@ export function createRepo(pool: Pool) {
         m.sim_slot_index,
         m.subscription_id,
         m.created_by,
-        COALESCE(ct_exact.display_name, ct_tail.display_name) AS peer_name
+        ct.display_name AS peer_name
       FROM messages m
       JOIN pairings p ON p.id = m.pairing_id
-      LEFT JOIN contacts ct_exact ON ct_exact.gateway_device_id = p.gateway_device_id AND ct_exact.norm = m.peer_norm
-      LEFT JOIN contacts ct_tail ON ct_tail.gateway_device_id = p.gateway_device_id AND ct_tail.tail = m.peer_tail
+      ${nameJoin('m')}
       WHERE m.pairing_id = $1
         AND m.body_is_encrypted = FALSE
         AND translate(m.body, '${FA_FOLD_FROM}', '${FA_FOLD_TO}') ILIKE translate($2, '${FA_FOLD_FROM}', '${FA_FOLD_TO}')
@@ -1547,11 +1564,13 @@ export function createRepo(pool: Pool) {
       subscriptionId: input.subscriptionId,
     });
 
-    if (inserted) {
-      await pool.query('INSERT INTO outbox(message_id, claimed_at) VALUES ($1, NULL) ON CONFLICT (message_id) DO NOTHING', [
-        input.id,
-      ]);
-    }
+    // Also on a repeated request: if the first one broke off in between, the text would wait forever.
+    await pool.query(
+      `INSERT INTO outbox(message_id, claimed_at)
+       SELECT id, NULL FROM messages WHERE id = $1 AND pairing_id = $2 AND direction = 'out' AND status = 'queued'
+       ON CONFLICT (message_id) DO NOTHING`,
+      [input.id, input.pairingId]
+    );
     return { inserted };
   }
 

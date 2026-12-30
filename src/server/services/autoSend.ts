@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { createRepo } from '../db/repo';
 import type { SseHub } from '../realtime/sseHub';
 import { normalizeAutoReply } from '../../lib/controls';
+import { simsIn, simToUse } from './sendingSim';
 
 type Repo = ReturnType<typeof createRepo>;
 
@@ -70,7 +71,7 @@ export async function autoReplyToMissedCall(
     gatewayDeviceId: call.gatewayDeviceId,
     peer: call.peer,
     body: settings.text,
-    simSlotIndex: settings.sim,
+    simSlotIndex: simToUse(settings.sim, await simsIn(repo, call.gatewayDeviceId)),
     ts: Date.now(),
   });
   return true;

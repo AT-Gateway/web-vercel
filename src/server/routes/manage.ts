@@ -67,7 +67,10 @@ export async function registerManageRoutes(
     const me = mine(req, reply);
     if (!me) return reply;
     if ((req.body as any)?.confirm !== true) return reply.code(400).send({ ok: false, error: 'Missing confirmation' });
-    return { ok: true, signedOut: await me.manage.signOutOthers(me.p.pairingId, me.p.deviceId) };
+    const signedOut = await me.manage.signOutOthers(me.p.pairingId, me.p.deviceId);
+    // The phone then asks who still has access, and drops the direct links of the others.
+    await repo.createCommand({ pairingId: me.p.pairingId, gatewayDeviceId: me.p.gatewayDeviceId, kind: 'refresh', args: {} }).catch(() => {});
+    return { ok: true, signedOut };
   });
 
   app.post('/api/manage/devices/push-off', async (req, reply) => {

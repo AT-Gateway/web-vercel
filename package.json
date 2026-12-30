@@ -6,6 +6,7 @@
     "build": "next build",
     "start": "next start -p 5173",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test src/server/tests/*.test.ts",
     "lint": "next lint",
     "lint:fix": "next lint --fix",
     "format": "prettier --write .",

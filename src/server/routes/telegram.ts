@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { webhookKey } from '../telegram/webhookKey';
 import type { FastifyInstance } from 'fastify';
 import type { AppConfig } from '../config';
 import type { createRepo } from '../db/repo';
@@ -41,12 +42,20 @@ function subscriptionLabel(s: any) {
   return s.chatId;
 }
 
+/** Everyone who tries the demo shares one pairing, and the bot is a real one. */
+export const DEMO_BOT = "This isn't available in the demo.";
+
 export async function registerTelegramRoutes(
   app: FastifyInstance,
   cfg: AppConfig,
   repo: ReturnType<typeof createRepo>,
   hub: SseHub
 ) {
+  app.addHook('preHandler', async (req, reply) => {
+    if (!req.url.startsWith('/api/telegram/') || req.pairAuth?.pairingId !== cfg.demo.pairingId) return;
+    if (req.method !== 'GET') return reply.code(403).send({ ok: false, error: DEMO_BOT });
+  });
+
   // Webhook mode only. Telegram posts updates here.
   app.post('/api/telegram/webhook/:secret', async (req, reply) => {
     if (!cfg.telegram.enabled || !cfg.telegram.botToken || cfg.telegram.mode !== 'webhook') {
@@ -54,7 +63,7 @@ export async function registerTelegramRoutes(
     }
 
     const secret = String((req.params as any)?.secret ?? '').trim();
-    if (!cfg.telegram.webhookSecret || secret !== cfg.telegram.webhookSecret) {
+    if (secret !== webhookKey(cfg.telegram)) {
       return reply.code(403).send({ ok: false });
     }
 
@@ -130,7 +139,7 @@ export async function registerTelegramRoutes(
       return reply.code(400).send({ ok: false, error: 'Could not determine public app URL. Set APP_PUBLIC_URL.' });
     }
 
-    const webhookUrl = `${base}/api/telegram/webhook/${cfg.telegram.webhookSecret}`;
+    const webhookUrl = `${base}/api/telegram/webhook/${webhookKey(cfg.telegram)}`;
     const [me] = await Promise.all([
       telegramGetMe(cfg.telegram.botToken),
       telegramSetWebhook(cfg.telegram.botToken, webhookUrl),
@@ -139,7 +148,8 @@ export async function registerTelegramRoutes(
 
     return {
       ok: true,
-      webhookUrl,
+      // Without its last part: whoever knows that can speak for Telegram.
+      webhookUrl: `${base}/api/telegram/webhook/`,
       botUsername: me.result?.username ?? cfg.telegram.botUsername ?? null,
     };
   });

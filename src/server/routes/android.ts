@@ -8,6 +8,7 @@ import { bodyWithCode, threadPath } from '../services/notify';
 import { releaseDueMessages } from '../services/autoSend';
 import { extractCode } from '../../lib/otp';
 import { simLabel } from '../../lib/sim';
+import { simsIn } from '../services/sendingSim';
 import { showNumber } from '../../lib/phoneNumber';
 
 /** A text the phone found in its inbox later than this isn't announced, only stored. */
@@ -154,6 +155,9 @@ export async function registerAndroidRoutes(
           bodyIsEncrypted ? '🔒 Encrypted message' : bodyText,
         ].join('\n');
 
+        // Only a SIM that is in the phone can answer.
+        const slots = await simsIn(repo, gatewayDeviceId);
+
         await deliver({ repo, cfg, log: req.log }, pairingId, id, {
           note: {
               kind: 'message',
@@ -179,10 +183,9 @@ export async function registerAndroidRoutes(
               inline_keyboard: [
                 // Telegram's copy-text button copies the code with one tap.
                 ...(code ? [[{ text: `📋 Copy ${code}`, copy_text: { text: code } }]] : []),
-                [
-                  { text: '↩️ Reply · SIM 1', callback_data: `r:${id}:0` },
-                  { text: '↩️ Reply · SIM 2', callback_data: `r:${id}:1` },
-                ],
+                ([0, 1] as const)
+                  .filter((slot) => slots.length === 0 || slots.includes(slot))
+                  .map((slot) => ({ text: `↩️ Reply · SIM ${slot + 1}`, callback_data: `r:${id}:${slot}` })),
                 [
                   { text: '🕘 Recent chats', callback_data: 'tg:recent' },
                   { text: '⏸ Pause alerts', callback_data: `tg:pause:${pairingId}` },
