@@ -4,7 +4,7 @@
 // Enabled only when registered as /sw.js?cache=1 (production; see src/lib/sw.ts).
 // Bump VERSION to drop every cache from older workers.
 const CACHING = new URL(self.location.href).searchParams.get("cache") === "1";
-const VERSION = "v5";
+const VERSION = "v6";
 const SHELL_CACHE = `shell-${VERSION}`;
 const STATIC_CACHE = `static-${VERSION}`;
 const PRECACHE = [
@@ -14,6 +14,10 @@ const PRECACHE = [
     "/icon-512.png",
     "/apple-touch-icon.png",
     "/favicon.svg",
+    "/notice-text.png",
+    "/notice-code.png",
+    "/notice-missed.png",
+    "/notice-status.png",
     "/loading.svg",
     "/loading-under.webp",
     "/loading-shade.webp",
@@ -73,7 +77,7 @@ self.addEventListener("fetch", (event) => {
 
     // Icons, launch images, manifest: serve cached, refresh in the background.
     if (
-        /^\/(icon|apple-touch-icon|favicon|badge|loading|link|splash\/|manifest\.webmanifest)/.test(
+        /^\/(icon|apple-touch-icon|favicon|badge|loading|link|notice|splash\/|manifest\.webmanifest)/.test(
             url.pathname
         )
     ) {
@@ -271,7 +275,8 @@ async function showPush(note) {
         renotify: Boolean(note.tag) && !viewing,
         silent: viewing,
         dir: "auto",
-        icon: "/icon-192.png",
+        // Beside the text on Android and computers; iOS always shows the app's own icon.
+        icon: `/notice-${code ? "code" : kind === "call" ? "missed" : kind === "test" ? "status" : "text"}.png`,
         badge: "/badge-96.png",
         timestamp: note.timestamp || Date.now(),
         // Android and desktop: a call or a code stays up until it is dealt with.

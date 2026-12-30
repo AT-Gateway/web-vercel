@@ -74,8 +74,29 @@ ${clip}<g${rounded ? ' clip-path="url(#sq)"' : ""}>${body}
 const full = (a, opts) => svg(background(a) + foreground(a), opts);
 
 /** Monochrome white glyph on transparent — Android notification badge. */
-const badge = () =>
-    svg(place(MARK.plain, 960));
+const badge = () => svg(place(MARK.plain, 960));
+
+// ---- One logo for each kind of notification (assets/notices, drawn on a 100 grid) ----
+const NOTICES = ["text", "code", "missed", "ringing", "trouble", "paused", "status", "vpn", "ending"];
+const noticeLogo = Object.fromEntries(
+    await Promise.all(
+        NOTICES.map(async (name) => {
+            const text = await readFile(path.join(ROOT, "assets/notices", `${name}.svg`), "utf8");
+            return [name, text.replace(/^<svg[^>]*>|<\/svg>\s*$/g, "")];
+        })
+    )
+);
+/** That logo alone, `share` of the square's edge large. */
+const notice = (name, size, share = 1) => {
+    const pad = (100 / share - 100) / 2;
+    return png(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-pad} ${-pad} ${100 + 2 * pad} ${100 + 2 * pad}">${noticeLogo[name]}</svg>`,
+        size
+    );
+};
+/** iOS has one picture for all notifications of an app: the bell. */
+const bell = (a) =>
+    svg(`${background(a)}<g transform="translate(512 512) scale(7.6) translate(-50 -50)">${noticeLogo.status}</g>`);
 
 /** Drawn three times as large and then reduced: the mark is many small pieces, whose edges would look rough. */
 async function png(svgText, size) {
@@ -123,12 +144,56 @@ await out(
 );
 await out(path.join(PUBLIC_DIR, "icon-maskable-512.png"), await png(full(light), 512));
 await out(path.join(PUBLIC_DIR, "badge-96.png"), await png(badge(), 96));
+// One for each kind of web notification: sw.js.
+for (const name of ["text", "code", "missed", "status"])
+    await out(path.join(PUBLIC_DIR, `notice-${name}.png`), await notice(name, 192, 0.94));
 
 // iPhone app
 const IOS_ICONS = path.join(ROOT, "ios-app/ATGateway/Assets.xcassets/AppIcon.appiconset");
-await out(path.join(IOS_ICONS, "AppIcon-1024.png"), await png(full(light), 1024));
-await out(path.join(IOS_ICONS, "AppIcon-1024-dark.png"), await png(full(dark), 1024));
-await out(path.join(IOS_ICONS, "AppIcon-1024-tinted.png"), await png(full(tinted), 1024));
+// Every size by itself, because the ones for notifications (38 and 20 points) show the bell.
+{
+    const looks = [
+        ["", light],
+        ["dark", dark],
+        ["tinted", tinted],
+    ];
+    const images = [];
+    const add = async (points, scale, [look, a]) => {
+        const isNotice = points === 38 || points === 20;
+        const px = Math.round(points * scale);
+        const file = `${isNotice ? "Notice" : "AppIcon"}-${px}${look && `-${look}`}.png`;
+        const picture = await png(isNotice ? bell(a) : full(a), px);
+        await out(
+            path.join(IOS_ICONS, file),
+            isNotice && look === "tinted" ? await sharp(picture).grayscale().png().toBuffer() : picture
+        );
+        images.push({
+            ...(look && { appearances: [{ appearance: "luminosity", value: look }] }),
+            filename: file,
+            idiom: "universal",
+            platform: "ios",
+            ...(points !== 1024 && { scale: `${scale}x` }),
+            size: `${points}x${points}`,
+        });
+    };
+    for (const points of [20, 29, 38, 40, 60, 64, 68, 76, 83.5, 1024])
+        for (const scale of points === 1024 ? [1] : points > 64 ? [2] : [2, 3])
+            for (const look of looks) await add(points, scale, look);
+    await out(
+        path.join(IOS_ICONS, "Contents.json"),
+        JSON.stringify({ images, info: { author: "xcode", version: 1 } }, null, 2) + "\n"
+    );
+}
+// The kind, on the right side of a notification. iOS shows this picture again across the opened one, so it is
+// a low strip there, and only the middle of it is cut out for the small one (NoticeSign.swift).
+for (const name of NOTICES)
+    await out(
+        path.join(ROOT, "ios-app/ATGateway/Notices", `Notice-${name}.png`),
+        await sharp({ create: { width: 1440, height: 180, channels: 4, background: "#0000" } })
+            .composite([{ input: await notice(name, 168), left: 636, top: 6 }])
+            .png({ compressionLevel: 9 })
+            .toBuffer()
+    );
 
 // Its code page shows the mark by itself, at 132 points.
 const alone = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 23 96 54">${MARK.color}</svg>`;
@@ -183,6 +248,12 @@ if (existsSync(ANDROID_RES)) {
             " Still, for the status bar; Android's own upload icon keeps moving."
         )
     );
+    // Its own notifications: the logo of the kind, large.
+    for (const name of ["text", "ringing", "status"])
+        await out(
+            path.join(ANDROID_RES, `drawable-xxxhdpi/notice_${name}.webp`),
+            await sharp(await notice(name, 256, 0.94)).webp({ lossless: true }).toBuffer()
+        );
     // Android 7 has no adaptive icons.
     const round = svg(
         `<defs><clipPath id="c"><circle cx="512" cy="512" r="512"/></clipPath></defs><g clip-path="url(#c)">${background(light)}${foreground(light)}</g>`
