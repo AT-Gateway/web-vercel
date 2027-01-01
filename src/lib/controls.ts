@@ -56,6 +56,8 @@ export type ControlCommand =
     | { kind: "set_timer"; seconds: number; label?: string }
     /** Links this device for connecting without the server. `key` is its public key. */
     | { kind: "direct_pair"; key: string }
+    /** Brings a linked device and the phone together on the internet. Only these two can open `box`. */
+    | { kind: "direct_meet"; device: string; box: string }
     | {
           kind:
               | "get_clipboard"
@@ -149,6 +151,7 @@ const CONTROL_KINDS = new Set([
     "set_alarm",
     "set_timer",
     "direct_pair",
+    "direct_meet",
 ]);
 
 export function isControlKind(kind: unknown): kind is ControlCommand["kind"] {
@@ -156,7 +159,7 @@ export function isControlKind(kind: unknown): kind is ControlCommand["kind"] {
 }
 
 /** Answers that hold personal content; the server forgets them soon after they're read. */
-export const PRIVATE_KINDS = ["get_clipboard", "notifications", "locate", "ussd"];
+export const PRIVATE_KINDS = ["get_clipboard", "notifications", "locate", "ussd", "direct_meet"];
 
 export type ControlCheck =
     | { ok: true; args: Record<string, unknown> }
@@ -301,6 +304,13 @@ export function checkControl(kind: ControlCommand["kind"], input: any): ControlC
                 /^B[A-Za-z0-9+/]{86}=$/.test(input.key)
                 ? { ok: true, args: { key: input.key } }
                 : bad("Missing key");
+        case "direct_meet":
+            return typeof input.device === "string" &&
+                /^[0-9a-f]{16}$/.test(input.device) &&
+                typeof input.box === "string" &&
+                /^[A-Za-z0-9+/]{67}=$/.test(input.box)
+                ? { ok: true, args: { device: input.device, box: input.box } }
+                : bad("Missing device or box");
         default:
             return { ok: true, args: {} };
     }
